@@ -1,0 +1,6 @@
+schema = 1
+id = "carly-pet"
+name = "Carly Pet · Agent alerts"
+version = "1.0.0"
+description = "Watch an explicitly delegated Tern agent and return its result to Carly."
+window = "window.luau"
