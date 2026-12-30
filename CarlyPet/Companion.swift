@@ -5,6 +5,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private let tern: Tern
     private var chat: ChatPanel?
+    private var visibilityShortcut: VisibilityShortcut?
     private var chatAnchor = CGPoint.zero
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let panel = CarlyPetApp.floatingPanel()
@@ -103,6 +104,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.menu?.delegate = self
         pet.menu = NSMenu()
         pet.menu?.delegate = self
+        visibilityShortcut = VisibilityShortcut { [weak self] in self?.toggleVisibility() }
         showPet()
     }
 
@@ -454,7 +456,9 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Movement", action: nil, keyEquivalent: "").submenu = movement
         _ = add("Little chatter", #selector(toggleChatter), to: menu, checked: chatter)
         _ = add("Show reply previews", #selector(togglePreviews), to: menu, checked: previews)
-        _ = add(panel.isVisible ? "Hide pet" : "Show pet", #selector(toggleVisibility), to: menu)
+        let shortcut = visibilityShortcut == nil ? "Shortcut unavailable" : "⌃⌥P"
+        let action = panel.isVisible ? "Hide pet" : "Show pet"
+        _ = add("\(action)    \(shortcut)", #selector(toggleVisibility), to: menu)
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: "Quit Carly Pet", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp

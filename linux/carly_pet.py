@@ -2264,7 +2264,7 @@ class SingleInstance:
             except OSError:
                 pass
             self.sock = None
-        if self.enabled:
+        if self.lock_fd is not None:
             try:
                 self.sock_path.unlink()
             except OSError:
@@ -2421,6 +2421,10 @@ class CarlyPetApp:
         self.pet_win.set_has_tooltip(False)
         self.bubble.connect("notify::visible", self._sync_pet_tooltip)
         self.chat.connect("notify::visible", self._sync_pet_tooltip)
+        self.shortcut = None
+        if self.is_x11 and not os.environ.get("WAYLAND_DISPLAY"):
+            from shortcut import bind_visibility
+            self.shortcut = bind_visibility(self.toggle_visibility)
         self.pet_win.show_all()
         self.pet_win.move_cue(CUE_REST)
         self.request_poll(delay_ms=30)
@@ -2586,7 +2590,7 @@ class CarlyPetApp:
 
     def open_chat(self) -> None:
         if not self.pet_win.get_visible():
-            self.pet_win.show_all()
+            self.show_pet_from_external()
         self._sync_pet_tooltip()
         self.stop_motion(dismiss=True)
         self.pending_result = None
@@ -2723,7 +2727,7 @@ class CarlyPetApp:
 
     def _poll_tick(self) -> bool:
         self._poll_id = None
-        if self.shutting_down:
+        if self.shutting_down or not self.pet_win.get_visible():
             return False
         if self.poll_in_flight:
             self._poll_id = GLib.timeout_add(250, self._poll_tick)
@@ -2734,7 +2738,7 @@ class CarlyPetApp:
 
     def _on_observed(self, ok: bool, payload: Any) -> None:
         self.poll_in_flight = False
-        if self.shutting_down:
+        if self.shutting_down or not self.pet_win.get_visible():
             return
         carly = payload if (ok and isinstance(payload, dict)) else None
         self.last_carly = carly
@@ -2797,7 +2801,7 @@ class CarlyPetApp:
                     self._anchor_bubble()
                 return
             self.pending_result = (failed, preview)
-            if self.settings["movement"] == "stay" or not self.pet_win.get_visible():
+            if self.settings["movement"] == "stay":
                 self.deliver_here()
                 return
             now = time.monotonic()
@@ -2915,7 +2919,8 @@ class CarlyPetApp:
         add_item("Show reply previews", lambda: self.toggle_setting("show_previews"), check=self.settings["show_previews"])
 
         if self.pet_win.get_visible():
-            add_item("Hide pet (run again to restore)", self.hide_pet)
+            hint = "Ctrl+Alt+P" if self.shortcut else "run again to restore"
+            add_item(f"Hide pet ({hint})", self.hide_pet)
         menu.append(Gtk.SeparatorMenuItem())
         menu.get_children()[-1].show()
         add_item("Quit", self.quit)
@@ -2961,20 +2966,32 @@ class CarlyPetApp:
             self.show_dialog("Pets folder", f"Place custom pet folders or PNG/WebP sheets in:\n{folder}\n\n({exc})",
                              parent=self.chat if self.chat.get_visible() else self.pet_win)
 
+    def toggle_visibility(self) -> None:
+        if self.pet_win.get_visible():
+            self.hide_pet()
+        else:
+            self.show_pet_from_external()
+
     def hide_pet(self) -> None:
-        self.stop_motion(dismiss=True)
         self.pet_win.hide()
+        self.chat.hide_panel()
+        self.stop_motion(dismiss=True)
+        self.pet_win.stop_animations()
+        self.pending_result = None
+        self.notice_active = False
+        self.monitor = TurnMonitor()
 
     def show_pet_from_external(self) -> None:
         self.pet_win.show_all()
-        self.pet_win.queue_draw()
+        self.pet_win.set_pose("working" if self.current_working else "idle")
         self.resume_motion(returning=False)
+        self.request_poll(force=True)
 
     def open_tern(self) -> None:
         def _done(ok: bool, payload: Any) -> None:
             if self.chat.get_visible():
                 self.chat.show_action_result(ok, payload, "open")
-            elif not (ok and payload == "sent"):
+            elif self.pet_win.get_visible() and not (ok and payload == "sent"):
                 msg = payload if isinstance(payload, str) and payload else "Could not open Tern."
                 self.bubble.show_text(msg, self.pet_name, failed=True, seconds=5.0)
                 self._anchor_bubble()
@@ -3007,6 +3024,8 @@ class CarlyPetApp:
         if self.voice_phase is not None and self.voice_phase not in ("off", "idle", "stopped"):
             self.worker.submit_sync(lambda t: t.voice(False), timeout=2.5)
 
+        if self.shortcut:
+            self.shortcut.close()
         self.settings.save()
         self.pet_win.stop_animations()
         self.bubble.dismiss()
@@ -3065,7 +3084,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--backend", choices=("auto", "x11", "wayland"), default="auto",
                         help="Display backend (default: auto; uses XWayland on Wayland when layer-shell is missing).")
     parser.add_argument("--x11", action="store_true", help="Shortcut for --backend x11 (X11 or XWayland).")
-    parser.add_argument("--show-chat", action="store_true", help="Open the chat panel when starting.")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--show-chat", action="store_true", help="Open the chat panel when starting.")
+    action.add_argument("--toggle", action="store_true", help="Show or hide the running pet, or start it if not running.")
     parser.add_argument("--allow-multiple", action="store_true", help="Do not enforce single-instance locking.")
     parser.add_argument("--config-dir", type=Path, default=None, help="Override the settings directory (default: XDG).")
     return parser.parse_args(argv)
@@ -3087,7 +3108,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings(args.config_dir)
     inst_tag = str(settings.dir.resolve())
     instance = SingleInstance(inst_tag, enabled=not args.allow_multiple)
-    forward_cmd = "show_chat" if args.show_chat else "show"
+    forward_cmd = "toggle" if args.toggle else "show_chat" if args.show_chat else "show"
     role = instance.acquire_or_forward(forward_cmd)
     if role != "primary":
         instance.close()
@@ -3101,6 +3122,8 @@ def main(argv: list[str] | None = None) -> int:
             app.open_chat()
         elif cmd == "show":
             app.show_pet_from_external()
+        elif cmd == "toggle":
+            app.toggle_visibility()
         elif cmd == "quit":
             app.quit()
 

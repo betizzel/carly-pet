@@ -10,6 +10,16 @@ Pick a pet, drag it to a favorite corner and click to chat. Ask about a screensh
 
 **Bring your own Tern.** The pets work offline. For chat, open a desktop Tern window with Carly configured. Carly Pet uses that conversation, account and model, not a separate AI service. Tested with Tern 1.0.7. Voice and image support depend on your Tern setup. This is an independent project, not an official Stencil app.
 
+## Show or hide your pet
+
+Press **Control + Option + P** on Mac or **Ctrl + Alt + P** on Linux/X11, even while another app has focus. This hides the pet, chat and bubbles together. Press again to bring the pet back. The shortcut does not quit Tern or stop an agent. If another app owns the shortcut, use the menu instead.
+
+On X11 the shortcut uses `python-xlib`. On Wayland, bind the same keys in your desktop's keyboard settings to the command below (adjust the path if you use a custom `XDG_DATA_HOME`). This also works without `python-xlib`:
+
+```sh
+python3 ~/.local/share/carly-pet/linux/carly_pet.py --toggle
+```
+
 ## Mac
 
 1. Download and unzip **CarlyPet-macOS.zip**. Move **CarlyPet.app** to Applications. Requires macOS 14 or later, Apple silicon or Intel.
@@ -34,9 +44,9 @@ Use X11 or XWayland. Native Wayland placement is experimental and needs a compos
 
 ```sh
 # Debian / Ubuntu
-sudo apt install python3-gi python3-gi-cairo python3-cairo python3-pil gir1.2-gtk-3.0
+sudo apt install python3-gi python3-gi-cairo python3-cairo python3-pil gir1.2-gtk-3.0 python3-xlib
 # Or Arch Linux
-sudo pacman -S gtk3 python-gobject python-cairo python-pillow
+sudo pacman -S gtk3 python-gobject python-cairo python-pillow python-xlib
 ```
 
 Extract **CarlyPet-Linux.tar.gz**. From the extracted `CarlyPet` folder, run `sh linux/install.sh`, then open **Carly Pet** from your applications menu. The installer is per-user; don't use sudo. To try it without installing, run `python3 linux/carly_pet.py`. To remove the installed app, use `sh linux/install.sh --uninstall` from the extracted folder.

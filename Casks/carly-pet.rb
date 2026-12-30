@@ -1,6 +1,6 @@
 cask "carly-pet" do
-  version "1.0.0"
-  sha256 "eadb3b88f0e57c2c5a62e25e748ab997f6069e06c4481ee2b063b1cc334daf8a"
+  version "1.1.0"
+  sha256 "0b28e28cd01c313b55da041ddfd972e5147e23d7708d2dc1e1173883ea22faf3"
 
   url "https://github.com/betizzel/carly-pet/releases/download/v#{version}/CarlyPet-macOS.zip"
   name "Carly Pet"

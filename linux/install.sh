@@ -5,7 +5,7 @@ data=${XDG_DATA_HOME:-"$HOME/.local/share"}
 root="$data/carly-pet"
 entry="$data/applications/carly-pet.desktop"
 if [ "${1:-}" = --uninstall ]; then
-    rm -f "$entry" "$root/linux/carly_pet.py" "$root/linux/bridge.py" "$root/LICENSE" \
+    rm -f "$entry" "$root/linux/carly_pet.py" "$root/linux/bridge.py" "$root/linux/shortcut.py" "$root/LICENSE" \
         "$root/plugin/plugin.toml" "$root/plugin/window.luau"
     for name in CarlyPet Clover Luma Pippin; do rm -f "$root/Artwork/$name.png"; done
     rmdir "$root/linux" "$root/plugin" "$root/Artwork" "$root" 2>/dev/null || :
@@ -18,7 +18,7 @@ python3 -c 'import gi, cairo, PIL; gi.require_version("Gtk", "3.0"); from gi.rep
     exit 1
 }
 mkdir -p "$root/linux" "$root/Artwork" "$root/plugin" "$data/applications"
-install -m 644 linux/carly_pet.py linux/bridge.py "$root/linux/"
+install -m 644 linux/carly_pet.py linux/bridge.py linux/shortcut.py "$root/linux/"
 install -m 644 Artwork/CarlyPet.png Artwork/Clover.png Artwork/Pippin.png Artwork/Luma.png "$root/Artwork/"
 install -m 644 plugin/plugin.toml plugin/window.luau "$root/plugin/"
 install -m 644 LICENSE "$root/"
