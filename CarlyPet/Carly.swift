@@ -23,6 +23,7 @@ struct Observation {
     }
 
     let key: Key
+    let turnIdentity: Int?
     let activity: Activity
     let hasDraft: Bool
     let isOpen: Bool
@@ -33,10 +34,15 @@ struct Observation {
 
     init?(_ data: Data, includeChat: Bool = false) {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["ok"] as? Bool == true,
               let carly = root["carly"] as? [String: Any] else { return nil }
         let turns = carly["turns"] as? [[String: Any]] ?? []
         isOpen = carly["open"] as? Bool == true
-        voicePhase = (carly["voice"] as? [String: Any])?["phase"] as? String
+        // Tern emits null when off; a live session may not have a phase yet.
+        voicePhase = (carly["voice"] as? [String: Any]).map {
+            let phase = $0["phase"] as? String ?? ""
+            return phase.isEmpty ? "connecting" : phase
+        }
         hasDraft = !(carly["field"] as? String ?? "").isEmpty || !(carly["attachments"] as? [Any] ?? []).isEmpty
         conversation = includeChat ? turns.suffix(8).compactMap {
             $0["past"] as? Bool == true ? nil : Exchange($0)
@@ -52,18 +58,25 @@ struct Observation {
             return pane
         }
         let turn = turns.last
+        turnIdentity = turn.map {
+            var id = Hasher()
+            id.combine(turns.count)
+            id.combine($0["asked"] as? String ?? "")
+            return id.finalize()
+        }
         let done = turn?["done"] as? Bool == true
-        if !watches.isEmpty {
+        let working = !done && (carly["phase"] as? String == "thinking" || turn?["started"] as? Bool == true)
+        if working, let steps = turn?["steps"] as? [[String: Any]], !steps.isEmpty {
+            let count = steps.lazy.filter { $0["state"] as? String == "done" }.count
+            workStatus = "Working on it… (\(count)/\(steps.count) steps done)"
+        } else if !watches.isEmpty {
             workStatus = watches.count == 1 ? "Watching agent #\(watches[0])" : "Watching \(watches.count) agents"
         } else if done && turn?["past"] as? Bool != true {
             workStatus = "Turn ended · No agent watch"
-        } else if let steps = turn?["steps"] as? [[String: Any]], !steps.isEmpty {
-            let count = steps.filter { $0["state"] as? String == "done" }.count
-            workStatus = "Working · \(count) of \(steps.count) steps complete"
         } else {
             workStatus = nil
         }
-        if !done && (carly["phase"] as? String == "thinking" || turn?["started"] as? Bool == true) {
+        if working {
             key = .working
             activity = .working
         } else if done, let turn, turn["past"] as? Bool != true {
@@ -71,8 +84,7 @@ struct Observation {
             // No stable turn ID is exposed. Counts can reset, and two requests
             // can have the same answer. Keep only a process-local fingerprint.
             var id = Hasher()
-            id.combine(turns.count)
-            id.combine(reply.question)
+            id.combine(turnIdentity)
             id.combine(reply.failed)
             id.combine(reply.answer)
             key = .completed(id.finalize())
@@ -87,14 +99,17 @@ struct Observation {
 
 struct TurnMonitor {
     private var last: Observation.Key?
+    private var workingTurn: Int?
 
     mutating func receive(_ sample: Observation?) -> Activity? {
         let previous = last
         last = sample?.key
+        guard let sample else { return previous == nil ? nil : .idle }
+        let resumed = workingTurn != nil && workingTurn == sample.turnIdentity
+        workingTurn = sample.key == .working ? sample.turnIdentity : nil
         guard previous != last else { return nil }
-        guard let sample else { return .idle }
-        // The first read after launch or reconnection is a baseline, not a notification.
-        if previous == nil, case .completed = sample.key { return .idle }
+        // On reconnect only notify for the turn we saw in progress.
+        if previous == nil, !resumed, case .completed = sample.key { return .idle }
         return sample.activity
     }
 }
@@ -153,16 +168,33 @@ struct Tern {
 
     func openCarly() -> Bool { accepted(control(["carly", "open"])) }
 
-    // Tern owns the audio session, microphone consent and voice model. Target
-    // opposite states explicitly: a stale Stop must never turn the mic on.
-    func setVoice(active: Bool) -> Bool {
-        guard let state = observe() else { return false }
-        if (state.voicePhase != nil) == active { return true }
-        if active && (state.hasDraft || state.key == .working) { return false }
-        guard state.isOpen || openCarly() else { return false }
-        let target = active ? "#carly:not(.live) .cy-mic" : "#carly.live .cy-sphere"
-        guard accepted(control(["click", "\"\(target)\""])), let after = observe() else { return false }
-        return (after.voicePhase != nil) == active
+    // Only touched on the serial voice queue. Don't claim an existing Tern
+    // session, even if it began while our Start was queued.
+    final class VoiceSession {
+        private var startedHere = false
+
+        func ended() { startedHere = false }
+
+        func endIfOwned(in tern: Tern) -> Bool {
+            !startedHere || set(active: false, in: tern)
+        }
+
+        func set(active: Bool, in tern: Tern) -> Bool {
+            guard let state = tern.observe() else { return false }
+            if state.voicePhase == nil { ended() }
+            if (state.voicePhase != nil) == active { return true }
+            if active {
+                guard !state.hasDraft, state.key != .working, state.isOpen || tern.openCarly(),
+                      tern.accepted(tern.control(["click", "\"#carly:not(.live) .cy-mic\""])) else { return false }
+                startedHere = true
+            } else {
+                // The scenario command "voice off" only resets Tern's view.
+                guard tern.accepted(tern.control(["click", "\"#carly.live .cy-sphere\""])) else { return false }
+            }
+            guard let after = tern.observe() else { return false }
+            if after.voicePhase == nil { ended() }
+            return (after.voicePhase != nil) == active
+        }
     }
 
     enum Submission { case sent, offline, draft, busy, unconfirmed }
@@ -181,9 +213,13 @@ struct Tern {
             String(decoding: try encoder.encode(value), as: UTF8.self)
         }
         func submit(_ script: String) -> Bool {
-            guard let response = control(["--file", "/dev/stdin"], input: Data(script.utf8)),
-                  let line = response.split(separator: 10).last, line.starts(with: [60, 32]) else { return false }
-            return accepted(line.dropFirst(2))
+            guard let response = control(["--file", "/dev/stdin"], input: Data(script.utf8)) else { return false }
+            var sawReply = false
+            for line in response.split(separator: 10) where line.starts(with: [60, 32]) {
+                guard accepted(line.dropFirst(2)) else { return false }
+                sawReply = true
+            }
+            return sawReply
         }
         do {
             if screenshots.isEmpty {

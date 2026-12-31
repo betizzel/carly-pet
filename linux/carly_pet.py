@@ -16,6 +16,7 @@ import math
 import os
 import queue
 import random
+import re
 import signal
 import socket
 import sys
@@ -63,7 +64,7 @@ MOVEMENT_MODES = (
     ("stay", "Stay put"),
     ("follow", "Follow cursor"),
 )
-MAX_ATTACHMENTS = 4
+MAX_ATTACHMENTS = _bridge.MAX_IMAGES
 MAX_IMAGE_EDGE = 3072
 SHADOW_PAD = 10
 
@@ -95,154 +96,109 @@ window.carly-pet-window {
   background-image: none;
   box-shadow: none;
 }
-.carly-pet-root, .carly-pet-root box, .carly-pet-root eventbox {
-  background-color: transparent;
-  background-image: none;
-}
 .carly-pet-root {
-  color: #e8e8f0;
-  font-family: Sans;
-  font-size: 13px;
+  background: transparent;
+  color: #ffffff;
+  font-family: "Inter", "Helvetica Neue", "Noto Sans", Sans;
+  font-size: 14.5px;
 }
-.carly-pet-root label { background-color: transparent; background-image: none; color: #e8e8f0; }
-.carly-pet-root label.cp-muted { color: #a6a6b3; font-size: 11.5px; }
-.carly-pet-root label.cp-warning { color: #ff9f43; font-size: 11.5px; }
-.carly-pet-root label.cp-caption { color: #ff5c85; font-size: 10.5px; font-weight: bold; }
-.carly-pet-root label.cp-caption-user { color: #a6a6b3; font-size: 10.5px; }
-.carly-pet-root label.cp-error-text { color: #ffb36b; }
-.carly-pet-root label.cp-dialog-title { font-size: 14px; font-weight: bold; color: #e8e8f0; }
-.cp-card {
-  background-color: rgba(255, 255, 255, 0.055);
-  background-image: none;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+.carly-pet-root.cp-expanded, .carly-pet-root .cp-glass {
+  background: linear-gradient(165deg, rgba(44,44,61,0.91), rgba(27,27,37,0.93));
+  border: 1px solid rgba(255,255,255,0.18);
+  border-radius: 34px;
+  box-shadow: 0 3px 9px rgba(0,0,0,0.23), inset 0 1px rgba(255,255,255,0.035);
+}
+.carly-pet-root.cp-expanded { padding: 9px; }
+.carly-pet-root label { color: inherit; background: transparent; text-shadow: none; }
+.carly-pet-root label.cp-muted { color: #bbbbca; font-size: 11.5px; }
+.carly-pet-root label.cp-warning { color: #ffc07c; font-size: 11.5px; }
+.carly-pet-root button {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  color: white;
+  text-shadow: none;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 24px;
+  outline-offset: -3px;
+}
+.carly-pet-root button:hover { background-color: rgba(255,255,255,0.11); }
+.carly-pet-root button:disabled { color: rgba(255,255,255,0.38); }
+.carly-pet-root button.cp-name-btn {
+  background: rgba(255,255,255,0.13);
+  border: 1px solid rgba(255,255,255,0.16);
   border-radius: 14px;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 0 12px;
 }
-.cp-scroll, .cp-scroll > viewport { background-color: transparent; background-image: none; border: none; }
-.carly-pet-root scrollbar { background-color: transparent; background-image: none; border: none; }
-.carly-pet-root scrollbar slider {
-  background-color: rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
-  min-width: 6px;
+.carly-pet-root button.cp-name-btn:hover { background: rgba(255,255,255,0.20); }
+.carly-pet-root .cp-glass, .carly-pet-root button.cp-glass {
+  background: linear-gradient(170deg, rgba(55,55,71,0.89), rgba(38,38,49,0.91));
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 24px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.18), inset 0 1px rgba(255,255,255,0.05);
 }
-.cp-name-btn {
-  background-color: rgba(255, 255, 255, 0.10);
-  background-image: none;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 11px;
-  color: #ffffff;
-  font-weight: bold;
-  font-size: 13px;
-  padding: 3px 12px;
-  box-shadow: none;
+.carly-pet-root.cp-expanded .cp-glass {
+  background: linear-gradient(175deg, rgba(255,255,255,0.105), rgba(255,255,255,0.055));
+  box-shadow: inset 0 1px rgba(255,255,255,0.04);
 }
-.cp-name-btn:hover { background-color: rgba(255, 255, 255, 0.17); }
-.cp-tool-btn {
-  background-color: rgba(255, 255, 255, 0.07);
-  background-image: none;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
+.carly-pet-root button.cp-glass:hover { background: #48485b; }
+.carly-pet-root button.cp-recent {
+  border-radius: 28px;
+  padding: 0 15px;
   color: #e8e8f0;
+  font-size: 13.5px;
+}
+.carly-pet-root label.cp-summary { font-weight: 600; }
+.carly-pet-root label.cp-detail { color: rgba(255,255,255,0.66); }
+.carly-pet-root button.cp-voice-on { color: #ff779a; }
+.carly-pet-root button.cp-chip-close {
+  background: rgba(12,11,18,0.88);
+  border: 1px solid rgba(255,255,255,0.30);
+  border-radius: 10px;
   font-size: 12px;
-  padding: 4px 10px;
-  box-shadow: none;
-}
-.cp-tool-btn:hover { background-color: rgba(255, 255, 255, 0.14); }
-.cp-tool-btn:active { background-color: rgba(255, 255, 255, 0.20); }
-.cp-tool-btn:disabled {
-  color: rgba(232, 232, 240, 0.36);
-  background-color: rgba(255, 255, 255, 0.03);
-  border-color: rgba(255, 255, 255, 0.06);
-}
-.cp-voice-on {
-  background-color: rgba(255, 92, 133, 0.20);
-  border-color: rgba(255, 92, 133, 0.65);
-  color: #ff8aa5;
-}
-.cp-close-btn {
-  background-color: transparent;
-  background-image: none;
-  border: none;
-  color: #a6a6b3;
-  font-size: 16px;
-  padding: 0 8px;
-  min-height: 24px;
-  border-radius: 8px;
-  box-shadow: none;
-}
-.cp-close-btn:hover { background-color: rgba(255, 255, 255, 0.12); color: #ffffff; }
-.cp-chip-close {
-  background-image: none;
-  background-color: rgba(12, 11, 18, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.20);
-  border-radius: 9px;
-  color: #ffffff;
-  font-size: 11px;
-  padding: 0 5px;
   min-height: 18px;
   min-width: 18px;
-  box-shadow: none;
-}
-.cp-composer {
-  background-color: rgba(255, 255, 255, 0.08);
-  background-image: none;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 19px;
-  margin: 0;
-  padding: 0;
 }
 .carly-pet-root entry.cp-entry {
-  background-color: transparent;
-  background-image: none;
+  background: transparent;
   border: none;
   box-shadow: none;
   outline: none;
-  color: #ffffff;
-  caret-color: #ff5c85;
-  padding: 7px 12px;
-  font-size: 13.5px;
+  color: white;
+  caret-color: white;
+  padding: 0 3px;
+  min-height: 0;
+  font-size: 14.5px;
 }
-.carly-pet-root entry.cp-entry:disabled { color: rgba(255, 255, 255, 0.5); }
-.carly-pet-root entry.cp-entry selection { background-color: rgba(255, 92, 133, 0.38); color: #ffffff; }
-.cp-send {
-  background-color: #ff5c85;
-  background-image: none;
-  color: #1b1020;
+.carly-pet-root entry.cp-entry:disabled { color: rgba(255,255,255,0.5); }
+.carly-pet-root selection { background-color: rgba(130,176,248,0.44); color: white; }
+.carly-pet-root button.cp-send { background: rgba(94,163,242,0.92); }
+.carly-pet-root button.cp-send:hover { background: #78b6ff; }
+.carly-pet-root button.cp-send:disabled { background: rgba(94,163,242,0.32); }
+.carly-pet-root .cp-scroll, .carly-pet-root .cp-scroll viewport,
+.carly-pet-root scrollbar, .carly-pet-root scrollbar trough {
+  background: transparent;
   border: none;
-  border-radius: 17px;
-  padding: 5px 18px;
-  font-weight: bold;
-  font-size: 13px;
   box-shadow: none;
 }
-.cp-send:hover { background-color: #ff7697; }
-.cp-send:active { background-color: #e84b74; }
-.cp-send:disabled {
-  background-color: rgba(255, 92, 133, 0.25);
-  color: rgba(255, 255, 255, 0.50);
+.carly-pet-root scrollbar slider {
+  background: rgba(255,255,255,0.18);
+  border-radius: 4px;
+  min-width: 4px;
 }
-.cp-bubble-user {
-  background-color: rgba(255, 92, 133, 0.17);
-  background-image: none;
-  border: 1px solid rgba(255, 92, 133, 0.30);
-  border-radius: 13px;
+.carly-pet-root label.cp-message {
+  color: white;
+  padding: 11px 15px;
+  border-radius: 21px;
+  background: rgba(255,255,255,0.12);
 }
-.cp-bubble-ai {
-  background-color: rgba(255, 255, 255, 0.065);
-  background-image: none;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 13px;
-}
-.cp-bubble-err {
-  background-color: rgba(255, 159, 67, 0.10);
-  background-image: none;
-  border: 1px solid rgba(255, 159, 67, 0.30);
-  border-radius: 13px;
-}
-.cp-dot { border-radius: 5px; min-width: 8px; min-height: 8px; }
-.cp-dot-idle { background-color: #55e4be; }
-.cp-dot-work { background-color: #ff5c85; }
-.cp-dot-warn { background-color: #ff9f43; }
-.cp-dot-off { background-color: #62626e; }
+.carly-pet-root label.cp-user { background: rgba(69,122,201,0.58); }
+.carly-pet-root label.cp-failed { background: rgba(255,159,67,0.22); }
+.carly-pet-root label.cp-message link { color: #bad4ff; }
 menu.carly-pet-menu {
   background-color: #15131f;
   background-image: none;
@@ -324,21 +280,22 @@ class Settings:
             if key in raw:
                 self.values[key] = raw[key]
         scale = self.values.get("scale")
-        if not isinstance(scale, (int, float)) or isinstance(scale, bool) or not (0.5 <= float(scale) <= 4.0):
+        if not isinstance(scale, (int, float)) or isinstance(scale, bool) or not (0.5 <= scale <= 4.0):
             self.values["scale"] = DEFAULT_SETTINGS["scale"]
         else:
             self.values["scale"] = float(scale)
-        if self.values.get("movement") not in {m[0] for m in MOVEMENT_MODES}:
-            self.values["movement"] = "wander"
+        if self.values["movement"] not in (m[0] for m in MOVEMENT_MODES):
+            self.values["movement"] = DEFAULT_SETTINGS["movement"]
         for key in ("chatter", "show_previews"):
-            self.values[key] = bool(self.values.get(key))
+            if not isinstance(self.values[key], bool):
+                self.values[key] = DEFAULT_SETTINGS[key]
         if not isinstance(self.values.get("pet_name"), str):
             self.values["pet_name"] = ""
         if not isinstance(self.values.get("pet"), str):
             self.values["pet"] = "Pippin"
         for key in ("pet_x", "pet_y"):
             v = self.values.get(key)
-            if v is not None and (not isinstance(v, (int, float)) or isinstance(v, bool)):
+            if type(v) not in (int, float) or not -(2**31) <= v < 2**31:
                 self.values[key] = None
 
     def __getitem__(self, key: str) -> Any:
@@ -350,12 +307,14 @@ class Settings:
     def save(self) -> None:
         try:
             self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-            tmp = self.path.with_name(f".settings.{os.getpid()}.tmp")
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(self.values, fh, indent=2, sort_keys=True)
-                fh.write("\n")
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, self.path)
+            tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.dir, delete=False)
+            try:
+                with tmp:
+                    json.dump(self.values, tmp, indent=2, sort_keys=True)
+                    tmp.write("\n")
+                os.replace(tmp.name, self.path)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
         except OSError as exc:
             print(f"{APP_ID}: could not save settings: {exc}", file=sys.stderr)
 
@@ -369,7 +328,8 @@ def user_pets_dir() -> Path:
 # ---------------------------------------------------------------------------
 
 def pil_to_surface(img: Image.Image) -> cairo.ImageSurface:
-    img = img.convert("RGBA")
+    if img.mode != "RGBA":
+        img = img.convert("RGBA")
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, img.width, img.height)
     surf.get_data()[:] = img.tobytes("raw", "BGRa")  # Premultiplied little-endian BGRA == CAIRO_FORMAT_ARGB32.
     surf.mark_dirty()
@@ -380,27 +340,23 @@ def surface_to_pixbuf(surf: cairo.ImageSurface) -> GdkPixbuf.Pixbuf:
     return Gdk.pixbuf_get_from_surface(surf, 0, 0, surf.get_width(), surf.get_height())
 
 
-def fit_pixbuf(pixbuf: GdkPixbuf.Pixbuf, max_w: int, max_h: int) -> GdkPixbuf.Pixbuf:
-    scale = min(max_w / pixbuf.get_width(), max_h / pixbuf.get_height(), 1.0)
-    w = max(1, round(pixbuf.get_width() * scale))
-    h = max(1, round(pixbuf.get_height() * scale))
-    return pixbuf.scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR)
-
-
 def image_to_png_and_thumb(source: str | Path | Image.Image) -> tuple[bytes, GdkPixbuf.Pixbuf]:
-    """Decode an image, apply EXIF orientation, strip metadata and emit clean PNG bytes."""
-    img = Image.open(source) if isinstance(source, (str, Path)) else source
-    try:
-        img.seek(0)  # First frame of animated GIF/WebP.
-    except EOFError:
-        pass
-    img = ImageOps.exif_transpose(img).convert("RGBA")
-    if max(img.size) > MAX_IMAGE_EDGE:
-        img.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
+    """Decode the first frame, apply orientation and send only its pixels."""
+    if isinstance(source, (str, Path)):
+        with Image.open(source) as raw:
+            img = ImageOps.exif_transpose(raw)
+    else:
+        source.seek(0)
+        img = ImageOps.exif_transpose(source)
+    if img.mode != "RGBA":
+        img = img.convert("RGBA")
+    img.info.clear()
+    img.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.LANCZOS)
     out = io.BytesIO()
     img.save(out, format="PNG")
-    thumb = fit_pixbuf(surface_to_pixbuf(pil_to_surface(img)), 96, 60)
-    return out.getvalue(), thumb
+    # Shrink before allocating the Cairo surface and GDK pixbuf.
+    img.thumbnail((66, 48), Image.BILINEAR)
+    return out.getvalue(), surface_to_pixbuf(pil_to_surface(img))
 
 
 @dataclass(frozen=True)
@@ -408,6 +364,24 @@ class PetSpec:
     id: str
     name: str
     path: Path
+    package: Path | None = None
+
+    @property
+    def seat_path(self) -> Path:
+        return self.path.parent / ".seated" / self.path.name
+
+    def revision(self) -> tuple:
+        paths = [self.path, self.seat_path]
+        if self.package:
+            paths.extend((self.package, self.package / "pet.json"))
+        stamps = []
+        for path in paths:
+            try:
+                st = path.stat()
+                stamps.append((st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size))
+            except OSError:
+                stamps.append(None)
+        return tuple(stamps)
 
 
 def _safe_pet_file(folder: Path, declared: Any) -> Path | None:
@@ -458,7 +432,7 @@ def discover_pets(artwork_dir: Path | None = None, pets_dir: Path | None = None)
         resolved = path.resolve()
         if resolved not in seen:
             seen.add(resolved)
-            result.append(PetSpec(id=str(path), name=label, path=path))
+            result.append(PetSpec(id=str(path), name=label, path=path, package=entry if entry != path else None))
     return result
 
 
@@ -478,10 +452,14 @@ class SpriteSheet:
     def __init__(self, pet: PetSpec) -> None:
         self.pet = pet
         try:
-            raw = Image.open(pet.path)
-            raw.load()
-            image = ImageOps.exif_transpose(raw).convert("RGBA")
-        except (OSError, ValueError) as exc:
+            with Image.open(pet.path) as raw:
+                # Bound the decode even for rotated sheets and Linux's larger custom cells.
+                if max(raw.size) > 17 * (256 * 13 // 12) or min(raw.size) > 8 * 256:
+                    raise ValueError("Pet sheet is too large.")
+                image = ImageOps.exif_transpose(raw)
+                if image.mode != "RGBA":
+                    image = image.convert("RGBA")
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
             raise ValueError(f"Could not read {pet.name}: {exc}") from exc
         w, h = image.size
         cw = w // 8 if w % 8 == 0 else 0
@@ -504,6 +482,9 @@ class SpriteSheet:
                 if cell.getchannel("A").getextrema()[1] == 0:
                     continue
                 cell_surf = pil_to_surface(cell)
+                if (cw, ch) == (96, 104):
+                    frames.append(cell_surf)
+                    continue
                 out = cairo.ImageSurface(cairo.FORMAT_ARGB32, 96, 104)
                 ctx = cairo.Context(out)
                 ctx.scale(96.0 / cw, 104.0 / ch)
@@ -525,15 +506,15 @@ class SpriteSheet:
         directions = cells(9) + cells(10) if directional else []
         self.looks: list[cairo.ImageSurface] = directions if len(directions) == 16 else []
 
-        seat_path = pet.path.parent / ".seated" / pet.path.name
+        seat_path = pet.seat_path
         self.seated: list[cairo.ImageSurface] = []
         if seat_path.is_file():
             try:
-                strip = Image.open(seat_path).convert("RGBA")
-                if strip.size == (w, ch):
-                    frames = cells(0, strip=strip)
-                    self.seated = frames if len(frames) == 8 else []
-            except OSError:
+                with Image.open(seat_path) as strip:
+                    if strip.size == (w, ch):
+                        frames = cells(0, strip=strip.convert("RGBA"))
+                        self.seated = frames if len(frames) == 8 else []
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 self.seated = []
 
         self.portrait_surface = self.rows["idle"][0]
@@ -812,22 +793,6 @@ def rounded_rect_path(cr: cairo.Context, x: float, y: float, w: float, h: float,
     cr.close_path()
 
 
-def draw_shadowed_card(cr: cairo.Context, rect: Rect, radius: float, fill_alpha: float = 0.97) -> None:
-    # Layered soft shadow inside SHADOW_PAD margin (also visible in non-composited X servers).
-    for i in range(5, 0, -1):
-        spread = i * 1.6
-        cr.set_source_rgba(0, 0, 0, 0.035)
-        rounded_rect_path(cr, rect.x - spread * 0.5, rect.y - spread * 0.4 + 3 + i * 0.6,
-                          rect.w + spread, rect.h + spread * 0.8, radius + spread * 0.5)
-        cr.fill()
-    rounded_rect_path(cr, rect.x, rect.y, rect.w, rect.h, radius)
-    cr.set_source_rgba(SURFACE_RGB[0], SURFACE_RGB[1], SURFACE_RGB[2], fill_alpha)
-    cr.fill_preserve()
-    cr.set_source_rgba(1, 1, 1, 0.14)
-    cr.set_line_width(1.0)
-    cr.stroke()
-
-
 def draw_badge(cr: cairo.Context, cx: float, cy: float, radius: float = 8.0) -> None:
     cr.set_source_rgba(PINK[0], PINK[1], PINK[2], 0.18)
     cr.arc(cx, cy, radius + 3, 0, 2 * math.pi)
@@ -841,10 +806,8 @@ def draw_badge(cr: cairo.Context, cx: float, cy: float, radius: float = 8.0) -> 
     layout.set_font_description(fd)
     layout.set_text("π", -1)
     ink, _ = layout.get_extents()
-    gx = (ink.width / Pango.SCALE) if ink.width else 8
-    gh = (ink.height / Pango.SCALE) if ink.height else 10
     cr.set_source_rgb(0.09, 0.08, 0.13)
-    cr.move_to(cx - gx / 2, cy - gh / 2 - 0.5)
+    cr.move_to(cx - (ink.x + ink.width / 2) / Pango.SCALE, cy - (ink.y + ink.height / 2) / Pango.SCALE)
     PangoCairo.show_layout(cr, layout)
 
 
@@ -853,7 +816,7 @@ def draw_badge(cr: cairo.Context, cx: float, cy: float, radius: float = 8.0) -> 
 # ---------------------------------------------------------------------------
 
 class BubbleWindow(Gtk.Window):
-    MAX_TEXT_W = 232
+    MAX_TEXT_W = 218
 
     def __init__(self) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -877,7 +840,6 @@ class BubbleWindow(Gtk.Window):
         self._card_w = 160
         self._card_h = 90
         self._tip_x = 80.0
-        self._last_anchor: tuple[Rect, Rect] | None = None
         self._pet_pos = (0.0, 0.0)
         self.on_dismiss: Callable[[], None] | None = None
         self.current_text: str | None = None  # Exposed for diagnostics/tests.
@@ -893,7 +855,7 @@ class BubbleWindow(Gtk.Window):
         gdk_win = self.get_window()
         if gdk_win is not None:
             try:
-                gdk_win.input_shape_combine_region(cairo.Region())
+                gdk_win.input_shape_combine_region(cairo.Region(), 0, 0)
             except Exception:
                 pass  # Input shape extension may be absent; bubble is non-activating anyway.
 
@@ -916,26 +878,26 @@ class BubbleWindow(Gtk.Window):
 
     def _build_layouts(self, cr: cairo.Context) -> tuple[Any, Any]:
         s_layout = PangoCairo.create_layout(cr)
-        s_fd = Pango.FontDescription.from_string("Sans Bold")
-        s_fd.set_size(round(11.5 * Pango.SCALE))
+        s_fd = Pango.FontDescription.from_string("Sans Semi-Bold")
+        s_fd.set_absolute_size(12 * Pango.SCALE)
         s_layout.set_font_description(s_fd)
         s_layout.set_ellipsize(Pango.EllipsizeMode.END)
-        s_layout.set_width(self.MAX_TEXT_W * Pango.SCALE)
+        s_layout.set_width((self.MAX_TEXT_W - 26) * Pango.SCALE)
         s_layout.set_text(self._speaker, -1)
 
         b_layout = PangoCairo.create_layout(cr)
         b_fd = Pango.FontDescription.from_string("Sans")
-        b_fd.set_size(round(12.5 * Pango.SCALE))
+        b_fd.set_absolute_size(13 * Pango.SCALE)
         b_layout.set_font_description(b_fd)
         b_layout.set_width(self.MAX_TEXT_W * Pango.SCALE)
         b_layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         b_layout.set_ellipsize(Pango.EllipsizeMode.END)
         b_layout.set_spacing(int(2 * Pango.SCALE))
-        b_layout.set_height(round(128 * Pango.SCALE))
+        b_layout.set_height(55 * Pango.SCALE)
         b_layout.set_text(self._text, -1)
         return s_layout, b_layout
 
-    def show_text(self, text: str, speaker: str, failed: bool = False, seconds: float = 6.0,
+    def show_text(self, text: str, speaker: str, pet_rect: Rect, workarea: Rect, failed: bool, seconds: float | None,
                   on_dismiss: Callable[[], None] | None = None) -> None:
         self._cancel_timer()
         self._text = text
@@ -945,23 +907,24 @@ class BubbleWindow(Gtk.Window):
         self.current_text = text
         cr = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
         s_layout, b_layout = self._build_layouts(cr)
-        _, s_log = s_layout.get_extents()
-        _, b_log = b_layout.get_extents()
-        text_w = max(min(self.MAX_TEXT_W, s_log.width) + 26, min(self.MAX_TEXT_W, max(b_log.width, 80)))
-        self._card_w = int(min(self.MAX_TEXT_W + 28, max(112, text_w + 28)))
-        self._card_h = int(min(180, max(68, b_log.height + 48)))
+        speaker_w, _ = s_layout.get_pixel_size()
+        text_w, text_h = b_layout.get_pixel_size()
+        self._card_w = min(self.MAX_TEXT_W, max(94, speaker_w + 26, text_w + 2)) + 28
+        self._card_h = min(55, text_h + 2) + 47
         win_w, win_h = self._card_w + 2 * SHADOW_PAD, self._card_h + 2 * SHADOW_PAD + 10
-        self.set_default_size(win_w, win_h)
+        # Changing the monitor after mapping recreates the Wayland surface
+        # before its first frame, leaving the speech bubble invisible.
+        self.set_size_request(win_w, win_h)
         self.resize(win_w, win_h)
+        self.reposition(pet_rect, workarea)
         self.show_all()
         self._clear_input_shape()
-        if self._last_anchor is not None:
-            self.reposition(*self._last_anchor)
-        self._timer_id = GLib.timeout_add(round(max(0.5, seconds) * 1000), self._on_expire)
+        if seconds is not None:
+            self._timer_id = GLib.timeout_add(round(max(0.5, seconds) * 1000), self._on_expire)
 
     def _on_expire(self) -> bool:
         self._timer_id = None
-        self.dismiss()
+        self.dismiss(notify=True)
         return False
 
     def _cancel_timer(self) -> None:
@@ -979,9 +942,6 @@ class BubbleWindow(Gtk.Window):
             cb()
 
     def reposition(self, pet_rect: Rect, workarea: Rect) -> None:
-        self._last_anchor = (pet_rect, workarea)
-        if not self.get_visible():
-            return
         self._pet_pos = (pet_rect.mid_x, pet_rect.mid_y)
         win_w = self._card_w + 2 * SHADOW_PAD
         win_h = self._card_h + 2 * SHADOW_PAD + 10
@@ -1004,8 +964,6 @@ class BubbleWindow(Gtk.Window):
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
-        w = self.get_allocated_width()
-        h = self.get_allocated_height()
         x, y = SHADOW_PAD, SHADOW_PAD
         cw, ch = self._card_w, self._card_h
         r = 14.0
@@ -1046,8 +1004,8 @@ class BubbleWindow(Gtk.Window):
         draw_badge(cr, x + 22, y + 21, 8)
 
         s_layout, b_layout = self._build_layouts(cr)
-        cr.set_source_rgb(*(PINK if not self._failed else (1.0, 0.62, 0.26)))
-        cr.move_to(x + 40, y + 12)
+        cr.set_source_rgb(*((0.91, 0.91, 0.94) if not self._failed else (1.0, 0.62, 0.26)))
+        cr.move_to(x + 38, y + 12)
         PangoCairo.show_layout(cr, s_layout)
 
         cr.set_source_rgb(0.91, 0.91, 0.94)
@@ -1061,12 +1019,146 @@ class BubbleWindow(Gtk.Window):
 
 
 # ---------------------------------------------------------------------------
-# Dark chat panel
+# Wayland layer positioning
 # ---------------------------------------------------------------------------
 
+def _move_layer(win: Gtk.Window, x: int, y: int) -> None:
+    display = win.get_display()
+    monitor = display.get_monitor_at_point(x + win.get_allocated_width() // 2,
+                                           y + win.get_allocated_height() // 2)
+    if monitor is None:
+        return
+    if GtkLayerShell.get_monitor(win) != monitor:
+        GtkLayerShell.set_monitor(win, monitor)
+    area = monitor.get_workarea()
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.LEFT, x - area.x)
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, y - area.y)
+
+
+def _track_drag(source: Gtk.Window, move_to: Callable[[float, float], None]) -> int:
+    # GTK may drop the motion that crosses a surface edge. Sample Wayland's
+    # cached position once per frame, from press until release, even outside.
+    pointer = source.get_display().get_default_seat().get_pointer()
+
+    def track(_win: Gtk.Widget, _clock: Gdk.FrameClock) -> bool:
+        _, px, py, mask = source.get_window().get_device_position_double(pointer)
+        if mask & Gdk.ModifierType.BUTTON1_MASK:
+            move_to(px, py)
+        return True
+
+    return source.add_tick_callback(track)
+
+
+class _DragLayer(Gtk.Window):
+    """Move only the artwork. Wayland reports motion relative to the grabbed surface."""
+
+    def __init__(self, source: Gtk.Window, x: int, y: int, draw: Callable | None = None) -> None:
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.set_decorated(False)
+        self.set_app_paintable(True)
+        self.set_accept_focus(False)
+        self.set_visual(source.get_visual())
+        self.set_size_request(*source.get_size())
+        setup_layer_shell_for_window(self, keyboard=False, top_layer=False)
+        GtkLayerShell.set_namespace(self, GtkLayerShell.get_namespace(source))
+        if draw is None:
+            # The conversation is static during a header drag. Paint it just
+            # once, at the display scale, without taking a desktop screenshot.
+            surface = source.get_window().create_similar_surface(cairo.CONTENT_COLOR_ALPHA, *source.get_size())
+            source.draw(cairo.Context(surface))
+
+            def draw(_widget: Gtk.Widget, cr: cairo.Context) -> bool:
+                cr.set_operator(cairo.OPERATOR_SOURCE)
+                cr.set_source_surface(surface, 0, 0)
+                cr.paint()
+                return True
+
+        self.connect("draw", draw)
+        self.connect("map", lambda win: win.get_window().input_shape_combine_region(cairo.Region(), 0, 0))
+        _move_layer(self, x, y)
+        self.show()
+        Gtk.Widget.set_opacity(source, 0)
+
+    def finish(self, source: Gtk.Window, x: int, y: int) -> None:
+        _move_layer(source, x, y)
+        Gtk.Widget.set_opacity(source, 1)
+        self.destroy()
+
+
+# ---------------------------------------------------------------------------
+# Quick chat and expanded conversation
+# ---------------------------------------------------------------------------
+
+def _chat_icon(symbol: str) -> Gtk.DrawingArea:
+    """Line icons in logical pixels, independent of the desktop's icon theme."""
+    def draw(widget: Gtk.Widget, cr: cairo.Context) -> bool:
+        cr.translate(widget.get_allocated_width() / 2, widget.get_allocated_height() / 2)
+        Gdk.cairo_set_source_rgba(cr, widget.get_style_context().get_color(widget.get_state_flags()))
+        cr.set_line_width(1.7)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+
+        def line(x: float, y: float, *points: float) -> None:
+            cr.move_to(x, y)
+            for i in range(0, len(points), 2):
+                cr.line_to(points[i], points[i + 1])
+
+        if symbol == "plus":
+            line(-7, 0, 7, 0)
+            line(0, -7, 0, 7)
+        elif symbol == "send":
+            line(-5, -1, 0, -6, 5, -1)
+            line(0, -6, 0, 6)
+        elif symbol == "down":
+            line(-5, -2, 0, 3, 5, -2)
+        elif symbol == "wave":
+            cr.set_line_width(2.2)
+            for x, h in ((-7, 2), (-3.5, 6), (0, 4), (3.5, 7.5), (7, 2)):
+                line(x, -h, x, h)
+        elif symbol == "phone":
+            line(-6, -7, -3, -7, -1, -2.5, -3, -1)
+            cr.curve_to(-2, 1, -1, 2, 1, 3)
+            cr.line_to(2.5, 1)
+            cr.line_to(7, 3)
+            cr.line_to(7, 6)
+            cr.curve_to(7, 10, -10, -1, -6, -7)
+        elif symbol == "mic":
+            rounded_rect_path(cr, -2.8, -7, 5.6, 9.5, 2.8)
+            cr.new_sub_path()
+            cr.arc(0, -1, 6, 0, math.pi)
+            line(0, 5, 0, 7)
+        elif symbol == "clock":
+            cr.set_line_width(1.25)
+            cr.arc(0, 0, 6, 0, 2 * math.pi)
+            line(0, -3.5, 0, 0, -2, 1.5)
+        elif symbol == "stop":
+            rounded_rect_path(cr, -5, -5, 10, 10, 2)
+            cr.fill()
+        cr.stroke()
+        return True
+
+    icon = Gtk.DrawingArea()
+    icon.set_size_request(16, 16)
+    icon.connect("draw", draw)
+    return icon
+
+
+def _chat_button(symbol: str, title: str, action: Callable, size: int, glass: bool = False) -> Gtk.Button:
+    button = Gtk.Button()
+    button.set_size_request(size, size)
+    button.set_valign(Gtk.Align.CENTER)
+    button.set_tooltip_text(title)
+    button.get_accessible().set_name(title)
+    if glass:
+        button.get_style_context().add_class("cp-glass")
+    button.add(_chat_icon(symbol))
+    button.connect("clicked", action)
+    return button
+
+
 class ChatWindow(Gtk.Window):
-    DEFAULT_W = 396
-    DEFAULT_H = 548
+    DEFAULT_W = 340
+    DEFAULT_H = 640
 
     def __init__(self, app: "CarlyPetApp") -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -1077,9 +1169,11 @@ class ChatWindow(Gtk.Window):
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
         self.set_keep_above(True)
-        self.set_resizable(True)
-        self.set_size_request(360, 430)
-        self.set_default_size(self.DEFAULT_W + 2 * SHADOW_PAD, self.DEFAULT_H + 2 * SHADOW_PAD)
+        self.set_resizable(False)
+        self.expanded = False
+        self._anchor: tuple[int, int] | None = None
+        self._panel_pos = (0, 0)
+        self._voice_active = False
         self.stick()
         self.get_style_context().add_class("carly-pet-window")
         screen = self.get_screen() or Gdk.Screen.get_default()
@@ -1089,203 +1183,162 @@ class ChatWindow(Gtk.Window):
                 self.set_visual(visual)
 
         self.attachments: list[dict[str, Any]] = []  # [{"png": bytes, "thumb": Pixbuf, "label": str}]
-        self._rendered_signature: tuple | None = None
         self.send_pending = False
         self.voice_pending = False
-        self.open_pending = False
         self._feedback: tuple[str, str] | None = None  # (kind, text) kind in info|warn
         self._feedback_timer: int | None = None
         self._history_sig: tuple | None = None
         self._user_dragging = False
+        self._drag_layer: _DragLayer | None = None
+        self._drag_tick: int | None = None
         self._drag_start_root = (0.0, 0.0)
         self._drag_start_win = (0, 0)
         self.offset_from_pet: tuple[int, int] | None = None
 
         self._last_carly: dict | None = None
         self._last_token: str = "offline"
-        self._last_busy: bool = True
+        self._focus_when_ready = False
+        self._idle_source: GLib.Source | None = None
+        self._choosing_files = False
 
         self.layer_active = setup_layer_shell_for_window(self, keyboard=True, top_layer=False)
 
-        root = Gtk.EventBox()
-        root.set_visible_window(False)
-        root.set_above_child(False)
-        root.get_style_context().add_class("carly-pet-root")
-        root.connect("draw", self._on_root_draw)
-        self.add(root)
+        if self.layer_active:
+            GtkLayerShell.set_namespace(self, "carly-pet-chat")
 
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
-        m = SHADOW_PAD + 14
-        outer.set_margin_start(m)
-        outer.set_margin_end(m)
-        outer.set_margin_top(m + 2)
-        outer.set_margin_bottom(m)
-        root.add(outer)
+        self.outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.outer.get_style_context().add_class("carly-pet-root")
+        for edge in ("start", "end", "top", "bottom"):
+            getattr(self.outer, "set_margin_" + edge)(SHADOW_PAD)
+        self.add(self.outer)
 
-        # Header
-        header_event = Gtk.EventBox()
-        header_event.set_visible_window(False)
-        header_event.connect("button-press-event", self._on_header_press)
-        header_event.connect("motion-notify-event", self._on_header_motion)
-        header_event.connect("button-release-event", self._on_header_release)
-        outer.pack_start(header_event, False, False, 0)
-
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        header_event.add(header)
-
-        self.avatar = Gtk.Image.new_from_pixbuf(app.sheet.portrait_pixbuf)
-        self.avatar.set_valign(Gtk.Align.CENTER)
-        header.pack_start(self.avatar, False, False, 0)
-
-        title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        title_col.set_valign(Gtk.Align.CENTER)
-        title_col.set_hexpand(True)
-        header.pack_start(title_col, True, True, 0)
-
+        self.header = Gtk.EventBox()
+        self.header.set_visible_window(False)
+        self.header.connect("button-press-event", self._on_header_press)
+        self.header.connect("motion-notify-event", self._on_header_motion)
+        self.header.connect("button-release-event", self._on_header_release)
+        self.outer.pack_start(self.header, False, False, 0)
+        header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.header.add(header)
+        top = Gtk.Box()
+        header.pack_start(top, False, False, 0)
+        self.back_btn = _chat_button("down", "Back to quick chat", self._toggle_expanded, 36, True)
+        self.call_btn = _chat_button("phone", "Start voice chat", self._on_voice_clicked, 36, True)
+        top.pack_start(self.back_btn, False, False, 0)
+        top.pack_end(self.call_btn, False, False, 0)
+        self.avatar = Gtk.Image()
+        top.set_center_widget(self.avatar)
         self.name_btn = Gtk.Button(label="Pet")
         self.name_btn.get_style_context().add_class("cp-name-btn")
-        self.name_btn.set_halign(Gtk.Align.START)
+        self.name_btn.set_halign(Gtk.Align.CENTER)
+        self.name_btn.set_size_request(-1, 28)
+        self.name_btn.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+        self.name_btn.get_child().set_max_width_chars(20)
         self.name_btn.set_tooltip_text("Rename pet…")
         self.name_btn.connect("clicked", lambda *_: self.app.prompt_rename())
-        title_col.pack_start(self.name_btn, False, False, 0)
-
-        status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.status_dot = Gtk.Box()
-        self.status_dot.get_style_context().add_class("cp-dot")
-        self.status_dot.get_style_context().add_class("cp-dot-off")
-        self.status_dot.set_size_request(8, 8)
-        self.status_dot.set_valign(Gtk.Align.CENTER)
-        status_row.pack_start(self.status_dot, False, False, 0)
-        self.status_label = Gtk.Label(label="Open Tern to connect")
-        self.status_label.set_xalign(0)
+        header.pack_start(self.name_btn, False, False, 0)
+        self.status_label = Gtk.Label()
+        self.status_label.set_size_request(-1, 17)
         self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self.status_label.set_max_width_chars(28)
-        self.status_label.get_style_context().add_class("cp-muted")
-        status_row.pack_start(self.status_label, True, True, 0)
-        title_col.pack_start(status_row, False, False, 0)
-
-        tool_col = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        tool_col.set_valign(Gtk.Align.CENTER)
-        self.tern_btn = Gtk.Button(label="Tern")
-        self.tern_btn.get_style_context().add_class("cp-tool-btn")
-        self.tern_btn.set_tooltip_text("Open this conversation in Tern")
-        self.tern_btn.connect("clicked", self._on_open_tern_clicked)
-        tool_col.pack_start(self.tern_btn, False, False, 0)
-        close_btn = Gtk.Button(label="×")
-        close_btn.get_style_context().add_class("cp-close-btn")
-        close_btn.set_tooltip_text("Close chat (Esc)")
-        close_btn.connect("clicked", lambda *_: self.hide_panel())
-        tool_col.pack_start(close_btn, False, False, 0)
-        header.pack_end(tool_col, False, False, 0)
-
-        # History card
-        history_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        history_card.get_style_context().add_class("cp-card")
-        outer.pack_start(history_card, True, True, 0)
+        self.status_label.set_max_width_chars(1)
+        header.pack_start(self.status_label, False, False, 0)
 
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.scroller.set_shadow_type(Gtk.ShadowType.NONE)
         self.scroller.get_style_context().add_class("cp-scroll")
-        history_card.pack_start(self.scroller, True, True, 0)
-
+        self.scroller.set_margin_bottom(9)
+        self.outer.pack_start(self.scroller, True, True, 0)
         self.messages_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.messages_box.set_margin_start(10)
-        self.messages_box.set_margin_end(12)
-        self.messages_box.set_margin_top(12)
-        self.messages_box.set_margin_bottom(12)
+        self.messages_box.set_margin_start(2)
+        self.messages_box.set_margin_end(2)
+        self.messages_box.set_margin_top(3)
+        self.messages_box.set_margin_bottom(6)
         self.scroller.add(self.messages_box)
-        self._rebuild_history_if_needed(None)
-
-        # Feedback line (errors from bridge, sending state, etc.)
-        self.feedback_label = Gtk.Label(label="")
-        self.feedback_label.set_xalign(0)
-        self.feedback_label.set_line_wrap(True)
-        self.feedback_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        self.feedback_label.set_max_width_chars(44)
-        self.feedback_label.get_style_context().add_class("cp-muted")
-        self.feedback_label.set_no_show_all(True)
-        self.feedback_label.hide()
-        outer.pack_start(self.feedback_label, False, False, 0)
-
-        # Attachment strip
+        self._follow_reply = False
+        self.scroller.get_vadjustment().connect("changed", self._on_scroll_range_changed)
         self.strip_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.strip_box.set_no_show_all(True)
-        self.strip_box.hide()
-        outer.pack_start(self.strip_box, False, False, 0)
+        self.strip_box.set_halign(Gtk.Align.CENTER)
+        self.strip_box.set_size_request(-1, 52)
+        self.strip_box.set_margin_bottom(10)
+        self.outer.pack_start(self.strip_box, False, False, 0)
 
-        # Composer
-        composer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        composer.get_style_context().add_class("cp-composer")
-        composer.set_margin_start(2)
-        composer.set_margin_end(2)
-        outer.pack_start(composer, False, False, 0)
-
+        # Both sizes share the actual entry, pending attachments and bridge state.
+        self.controls = Gtk.Box(spacing=8)
+        self.outer.pack_start(self.controls, False, False, 0)
+        self.composer = Gtk.Box()
+        self.composer.get_style_context().add_class("cp-glass")
+        self.controls.pack_start(self.composer, True, True, 0)
+        self.attach_btn = _chat_button("plus", "Attach images (or paste with Ctrl+V)", self._on_attach_clicked, 32)
+        self.attach_btn.set_margin_start(2)
+        self.composer.pack_start(self.attach_btn, False, False, 0)
         self.entry = Gtk.Entry()
-        self.entry.set_placeholder_text("Ask…")
         self.entry.get_style_context().add_class("cp-entry")
-        self.entry.set_hexpand(True)
+        self.entry.set_width_chars(1)
         self.entry.set_valign(Gtk.Align.CENTER)
         self.entry.connect("activate", lambda *_: self._on_send_clicked())
-        self.entry.connect("changed", lambda *_: self._update_controls())
+        self.entry.connect("changed", self._entry_changed)
+        self.entry.connect("button-press-event", lambda *_: self._sync_idle(activity=True))
         self.entry.connect("key-press-event", self._on_entry_key_press)
-        composer.pack_start(self.entry, True, True, 0)
-
-        self.attach_btn = Gtk.Button(label="Attach")
-        self.attach_btn.get_style_context().add_class("cp-tool-btn")
-        self.attach_btn.set_tooltip_text("Attach an image (Ctrl+V to paste an image; up to 4)")
-        self.attach_btn.connect("clicked", self._on_attach_clicked)
-        self.attach_btn.set_margin_top(4)
-        self.attach_btn.set_margin_bottom(4)
-        self.attach_btn.set_margin_end(4)
-        composer.pack_end(self.attach_btn, False, False, 0)
-
-        # Bottom action bar
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.voice_btn = Gtk.Button(label="Voice")
-        self.voice_btn.get_style_context().add_class("cp-tool-btn")
-        self.voice_btn.set_tooltip_text("Start or stop voice chat in Tern")
-        self.voice_btn.connect("clicked", self._on_voice_clicked)
-        actions.pack_start(self.voice_btn, False, False, 0)
-
-        self.send_btn = Gtk.Button(label="Send")
+        self.composer.pack_start(self.entry, True, True, 0)
+        self.mic_btn = _chat_button("mic", "Start voice chat", self._on_voice_clicked, 30)
+        self.composer.pack_start(self.mic_btn, False, False, 0)
+        self.send_btn = _chat_button("send", "Send (Enter)", self._on_send_clicked, 26)
         self.send_btn.get_style_context().add_class("cp-send")
-        self.send_btn.set_tooltip_text("Send message to Carly (Enter)")
-        self.send_btn.connect("clicked", self._on_send_clicked)
-        actions.pack_end(self.send_btn, False, False, 0)
-        outer.pack_start(actions, False, False, 0)
+        self.send_btn.set_margin_end(5)
+        self.composer.pack_start(self.send_btn, False, False, 0)
 
+        self.voice_btn = _chat_button("wave", "Start voice chat", self._on_voice_clicked, 42, True)
+        self.expand_btn = _chat_button("down", "Expand conversation", self._toggle_expanded, 42, True)
+        self.controls.pack_start(self.voice_btn, False, False, 0)
+        self.controls.pack_start(self.expand_btn, False, False, 0)
+        self.recent = Gtk.Button()
+        self.recent.get_style_context().add_class("cp-glass")
+        self.recent.get_style_context().add_class("cp-recent")
+        self.recent.set_size_request(-1, 56)
+        self.recent.set_tooltip_text("Open conversation")
+        self.recent.connect("clicked", self._toggle_expanded)
+        self.outer.pack_start(self.recent, False, False, 0)
+        summary = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        summary.set_valign(Gtk.Align.CENTER)
+        self.recent.add(summary)
+        title = Gtk.Box(spacing=5)
+        title.pack_start(_chat_icon("clock"), False, False, 0)
+        summary.pack_start(title, False, False, 0)
+        self.recent_title = Gtk.Label()
+        self.recent_detail = Gtk.Label()
+        for label, style, parent in ((self.recent_title, "cp-summary", title),
+                                     (self.recent_detail, "cp-detail", summary)):
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_max_width_chars(1)
+            label.set_xalign(0)
+            label.set_single_line_mode(True)
+            label.get_style_context().add_class(style)
+            parent.pack_start(label, True, True, 0)
+
+        self.outer.show_all()
+        self._update_controls()
         self.connect("key-press-event", self._on_window_key_press)
         self.connect("delete-event", self._on_delete_event)
-        self.connect("window-state-event", self._on_window_state)
-
-    # -- helpers -----------------------------------------------------------
-
-    def _on_root_draw(self, _widget: Gtk.Widget, cr: cairo.Context) -> bool:
-        w = self.get_allocated_width()
-        h = self.get_allocated_height()
-        rect = Rect(SHADOW_PAD, SHADOW_PAD, w - 2 * SHADOW_PAD, h - 2 * SHADOW_PAD)
-        draw_shadowed_card(cr, rect, radius=24, fill_alpha=0.98)
-        return False  # Let children draw on top.
-
-    def _on_window_state(self, _widget: Gtk.Widget, _event: Gdk.EventWindowState) -> bool:
-        return False
 
     def _on_delete_event(self, *_args: Any) -> bool:
         self.hide_panel()
         return True
 
     def set_portrait(self, pixbuf: GdkPixbuf.Pixbuf) -> None:
-        self.avatar.set_from_pixbuf(pixbuf)
+        self.avatar.set_from_pixbuf(pixbuf.scale_simple(35, 38, GdkPixbuf.InterpType.BILINEAR))
 
     def set_identity(self, name: str) -> None:
         self.set_title(f"{name} · Carly Pet")
         self.name_btn.set_label(name)
-        self.entry.set_placeholder_text(f"Ask {name}…")
+        self.entry.get_accessible().set_name(f"Message {name}")
         self.send_btn.set_tooltip_text(f"Send message to {name} (Enter)")
+        self._refresh_summary()
+        if self.expanded:
+            self._rebuild_history_if_needed(self._last_carly)
 
     def _on_header_press(self, _widget: Gtk.Widget, event: Gdk.EventButton) -> bool:
-        if event.button != 1:
+        if event.button != 1 or event.type != Gdk.EventType.BUTTON_PRESS:
             return False
         # Buttons handle their own clicks.
         target = Gtk.get_event_widget(event)
@@ -1295,28 +1348,52 @@ class ChatWindow(Gtk.Window):
             target = target.get_parent()
         self._user_dragging = True
         self._drag_start_root = event.get_root_coords()
-        self._drag_start_win = self.get_position()
+        self._drag_start_win = self._panel_pos
+        if self.layer_active:
+            self._drag_tick = _track_drag(self, self._drag_header_to)
         return True
 
     def _on_header_motion(self, _widget: Gtk.Widget, event: Gdk.EventMotion) -> bool:
         if not self._user_dragging or not (event.state & Gdk.ModifierType.BUTTON1_MASK):
             return False
-        rx, ry = event.get_root_coords()
-        nx = round(self._drag_start_win[0] + (rx - self._drag_start_root[0]))
-        ny = round(self._drag_start_win[1] + (ry - self._drag_start_root[1]))
-        self.move(nx, ny)
-        self.offset_from_pet = (nx - self.app.pet_win.pos_x, ny - self.app.pet_win.pos_y)
+        if not self.layer_active:
+            self._drag_header_to(*event.get_root_coords())
         return True
 
+    def _drag_header_to(self, rx: float, ry: float) -> None:
+        nx = round(self._drag_start_win[0] + (rx - self._drag_start_root[0]))
+        ny = round(self._drag_start_win[1] + (ry - self._drag_start_root[1]))
+        if (nx, ny) == self._panel_pos:
+            return
+        if self.layer_active and self._drag_layer is None:
+            self._drag_layer = _DragLayer(self, *self._panel_pos)
+        self.offset_from_pet = (nx - self.app.pet_win.pos_x, ny - self.app.pet_win.pos_y)
+        self.reposition_near_pet()
+
     def _on_header_release(self, _widget: Gtk.Widget, event: Gdk.EventButton) -> bool:
-        self._user_dragging = False
+        if event.button == 1 and self._user_dragging:
+            self._drag_header_to(*event.get_root_coords())
+            self._finish_header_drag()
         return False
 
+    def _finish_header_drag(self) -> None:
+        self._user_dragging = False
+        if self._drag_tick is not None:
+            self.remove_tick_callback(self._drag_tick)
+            self._drag_tick = None
+        if self._drag_layer is not None:
+            self._drag_layer.finish(self, *self._panel_pos)
+            self._drag_layer = None
+
     def _on_window_key_press(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:
+        self._sync_idle(activity=True)
         key = Gdk.keyval_name(event.keyval) or ""
         state = event.state & Gdk.ModifierType.CONTROL_MASK
         if key in ("Escape",):
             self.hide_panel()
+            return True
+        if key.lower() == "o" and state:
+            self.app.open_tern()
             return True
         if key.lower() == "v" and state:
             cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
@@ -1338,56 +1415,134 @@ class ChatWindow(Gtk.Window):
 
     # -- visibility and placement ------------------------------------------
 
-    def show_panel(self) -> None:
-        self.offset_from_pet = None
-        self.show_all()
-        self._rebuild_strip()
-        self._refresh_feedback_visibility()
-        self.reposition_near_pet(reset_offset=True)
-        self.present()
-        GLib.idle_add(self._focus_entry)
+    def _entry_changed(self, _entry: Gtk.Entry) -> None:
+        self._sync_idle(activity=True)
+        self._update_controls()
 
-    def _focus_entry(self) -> bool:
-        if self.get_visible():
-            self.entry.grab_focus()
+    def _sync_idle(self, activity: bool = False) -> None:
+        # Only actual interaction extends the deadline, never a Tern poll.
+        if (not self.get_visible() or self.expanded or self._choosing_files or self.send_pending
+                or self.voice_pending or self._last_token == "voice"):
+            if self._idle_source is not None:
+                self._idle_source.destroy()
+                self._idle_source = None
+        elif self._idle_source is None:
+            self._idle_source = GLib.timeout_source_new(60_000)
+            self._idle_source.set_callback(self._idle_expired)
+            self._idle_source.attach(None)
+        elif activity:
+            self._idle_source.set_ready_time(GLib.get_monotonic_time() + 60_000_000)
+
+    def _idle_expired(self, *_args: Any) -> bool:
+        self._idle_source = None
+        self.hide_panel()
         return False
+
+    def show_panel(self) -> None:
+        if not self.get_visible():
+            pet = self.app.pet_win
+            self._anchor = (pet.pos_x, pet.pos_y)
+            self._arrange(False)
+        self.present()
+        self._sync_idle(activity=True)
+        self._focus_entry()
+
+    def _focus_entry(self) -> None:
+        self._focus_when_ready = not self.entry.get_sensitive()
+        if self.get_visible() and not self._focus_when_ready:
+            self.entry.grab_focus_without_selecting()
 
     def hide_panel(self) -> None:
         if self.get_visible():
+            self._finish_header_drag()
             self.hide()
+            self._show_pet(True)
+            if self._anchor is not None:
+                self.app.pet_win.set_position_xy(*self._anchor)
+                self._anchor = None
+            self.expanded = False
+            self._history_sig = None
+            for child in self.messages_box.get_children():
+                self.messages_box.remove(child)
+            self.update_state(None, "offline")
             self.app.on_chat_hidden()
 
-    def toggle_panel(self) -> None:
-        if self.get_visible():
-            self.hide_panel()
-        else:
-            self.app.open_chat()
-
-    def reposition_near_pet(self, reset_offset: bool = False) -> None:
+    def _show_pet(self, visible: bool) -> None:
+        # Keep the pet mapped: polling and the visibility shortcut depend on it.
         pet = self.app.pet_win
-        wa = self.app.workarea_for_point(pet.pos_x + pet.width / 2, pet.pos_y + pet.height / 2)
-        cw = self.get_allocated_width() or (self.DEFAULT_W + 2 * SHADOW_PAD)
-        ch = self.get_allocated_height() or (self.DEFAULT_H + 2 * SHADOW_PAD)
-        if self.offset_from_pet is not None and not reset_offset:
-            nx = pet.pos_x + self.offset_from_pet[0]
-            ny = pet.pos_y + self.offset_from_pet[1]
+        pet.set_opacity(1.0 if visible else 0.0)
+        if pet.get_window() is not None:
+            pet.get_window().set_pass_through(not visible)
+
+    def _toggle_expanded(self, *_args: Any) -> None:
+        self._arrange(not self.expanded)
+        self._sync_idle(activity=True)
+        self._focus_entry()
+
+    def _arrange(self, expanded: bool) -> None:
+        self.expanded = expanded
+        self.offset_from_pet = None
+        ctx = self.outer.get_style_context()
+        if expanded:
+            ctx.add_class("cp-expanded")
         else:
-            # Place chat beside the pet, aligned along the bottom so they read as one unit.
-            pet_cx = pet.pos_x + pet.width / 2
-            if pet_cx > wa.mid_x:
-                nx = pet.pos_x - cw - 6
-                if nx < wa.x:
-                    nx = pet.pos_x + pet.width + 6
-            else:
-                nx = pet.pos_x + pet.width + 6
-                if nx + cw > wa.right:
-                    nx = pet.pos_x - cw - 6
-            ny = pet.pos_y + pet.height - ch + 10
-        nx = int(round(min(max(nx, wa.x + 4), max(wa.x + 4, wa.right - cw - 4))))
-        ny = int(round(min(max(ny, wa.y + 4), max(wa.y + 4, wa.bottom - ch - 4))))
-        self.move(nx, ny)
-        if self.offset_from_pet is None:
-            self.offset_from_pet = (nx - pet.pos_x, ny - pet.pos_y)
+            ctx.remove_class("cp-expanded")
+        for widget in (self.header, self.scroller, self.mic_btn):
+            widget.set_visible(expanded)
+        for widget in (self.voice_btn, self.expand_btn):
+            widget.set_visible(not expanded)
+        self.recent.set_visible(not expanded and not self.app.current_working)
+        self.strip_box.set_visible(bool(self.attachments))
+        self.outer.reorder_child(self.strip_box, 2 if expanded else 3)
+        self.controls.set_margin_bottom(0 if expanded else 12)
+        self.composer.set_size_request(-1, 38 if expanded else 42)
+        if expanded:
+            self.app.bubble.dismiss()
+        self._show_pet(not expanded)
+        self._refresh_summary()
+        self.reposition_near_pet()
+        if not expanded:
+            self.app.show_progress()
+        if expanded:
+            self._rebuild_history_if_needed(self._last_carly)
+            self._follow_reply = True
+            self._scroll_to_bottom()
+
+    def reposition_near_pet(self, moved: bool = False) -> None:
+        pet = self.app.pet_win
+        if moved or self._anchor is None:
+            self._anchor = (pet.pos_x, pet.pos_y)
+        x, y = self._anchor
+        cx, cy = x + pet.width / 2, y + pet.height / 2
+        wa = self.app.workarea_for_point(cx, cy)
+        width = self.DEFAULT_W + 2 * SHADOW_PAD
+        height = (min(self.DEFAULT_H, int(wa.h) - 2 * SHADOW_PAD) if self.expanded
+                  else (110 if self.recent.get_visible() else 54) + (62 if self.attachments else 0)) + 2 * SHADOW_PAD
+        if self.get_size_request() != (width, height):
+            self.set_size_request(width, height)
+            self.resize(width, height)
+        nx = min(max(cx - width / 2, wa.x), wa.right - width)
+        if self.expanded:
+            ny = cy - height / 2
+            if self.offset_from_pet is not None:
+                nx = pet.pos_x + self.offset_from_pet[0]
+                ny = pet.pos_y + self.offset_from_pet[1]
+        else:
+            # Leave the same headroom as AppKit for the progress bubble.
+            if self.app.current_working and not pet._dragging:
+                y = max(y, wa.y + 136)
+            ny = min(y + pet.height + 4 - SHADOW_PAD, wa.bottom - height)
+            if not pet._dragging:
+                pet.set_position_xy(nx + width / 2 - pet.width / 2, max(wa.y, ny + SHADOW_PAD - 4 - pet.height))
+        nx = round(max(wa.x, min(nx, wa.right - width)))
+        ny = round(max(wa.y, min(ny, wa.bottom - height)))
+        self._panel_pos = (nx, ny)
+        if self.layer_active:
+            _move_layer(self._drag_layer or self, nx, ny)
+        else:
+            self.move(nx, ny)
+        if not self.expanded and self.app.bubble.get_visible():
+            self.app.bubble.reposition(pet.rect(), wa)
 
     def open_rename_dialog(self) -> None:
         self.app.prompt_rename()
@@ -1397,12 +1552,9 @@ class ChatWindow(Gtk.Window):
     def add_pixbuf_attachment(self, pixbuf: GdkPixbuf.Pixbuf) -> bool:
         if pixbuf.get_width() < 1 or pixbuf.get_height() < 1:
             return False
-        from PIL import Image as _Image
-        data = pixbuf.get_pixels()
-        n = pixbuf.get_n_channels()
-        mode = "RGBA" if n == 4 else "RGB"
-        img = _Image.frombytes(mode, (pixbuf.get_width(), pixbuf.get_height()), bytes(data), "raw",
-                               mode, pixbuf.get_rowstride(), 1)
+        mode = "RGBA" if pixbuf.get_n_channels() == 4 else "RGB"
+        img = Image.frombytes(mode, (pixbuf.get_width(), pixbuf.get_height()), pixbuf.get_pixels(),
+                              "raw", mode, pixbuf.get_rowstride(), 1)
         return self.add_image_attachment(img, label="Clipboard image")
 
     def add_image_file(self, path: str | Path) -> bool:
@@ -1435,22 +1587,22 @@ class ChatWindow(Gtk.Window):
         self._rebuild_strip()
 
     def _rebuild_strip(self) -> None:
+        self._sync_idle(activity=True)
         for child in self.strip_box.get_children():
             self.strip_box.remove(child)
         for idx, item in enumerate(self.attachments):
-            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-            card.get_style_context().add_class("cp-card")
-            card.set_margin_bottom(1)
+            card = Gtk.Overlay()
             img = Gtk.Image.new_from_pixbuf(item["thumb"])
-            img.set_size_request(72, 44)
+            img.set_size_request(70, 52)
             img.set_tooltip_text(item["label"])
-            card.pack_start(img, False, False, 2)
+            card.add(img)
             rm = Gtk.Button(label="×")
             rm.get_style_context().add_class("cp-chip-close")
             rm.set_valign(Gtk.Align.START)
+            rm.set_halign(Gtk.Align.END)
             rm.set_tooltip_text("Remove attachment")
             rm.connect("clicked", self._remove_attachment_cb, idx)
-            card.pack_end(rm, False, False, 2)
+            card.add_overlay(rm)
             self.strip_box.pack_start(card, False, False, 0)
         if self.attachments:
             for child in self.strip_box.get_children():
@@ -1458,6 +1610,8 @@ class ChatWindow(Gtk.Window):
             self.strip_box.show()
         else:
             self.strip_box.hide()
+        if self.get_visible() and not self.expanded:
+            self.reposition_near_pet()
 
     def _remove_attachment_cb(self, _btn: Gtk.Button, index: int) -> None:
         if 0 <= index < len(self.attachments):
@@ -1478,11 +1632,18 @@ class ChatWindow(Gtk.Window):
         for mime in ("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"):
             filt.add_mime_type(mime)
         chooser.add_filter(filt)
+        self._choosing_files = True
+        self._sync_idle()
         response = chooser.run()
         files = chooser.get_files() if response == Gtk.ResponseType.ACCEPT else []
         chooser.destroy()
+        self._choosing_files = False
+        self._sync_idle(activity=True)
         added = 0
         for gfile in files:
+            if len(self.attachments) >= MAX_ATTACHMENTS:
+                self.set_feedback("warn", f"Up to {MAX_ATTACHMENTS} images per message.")
+                return
             path = gfile.get_path()
             if path and self.add_image_file(path):
                 added += 1
@@ -1496,259 +1657,176 @@ class ChatWindow(Gtk.Window):
             GLib.source_remove(self._feedback_timer)
             self._feedback_timer = None
         self._feedback = (kind, text) if text else None
-        self._refresh_feedback_visibility()
+        self._refresh_summary()
+        if kind == "warn" and not timeout_ms:
+            timeout_ms = 6000
         if text and timeout_ms > 0:
             self._feedback_timer = GLib.timeout_add(timeout_ms, self._clear_timed_feedback)
 
     def _clear_timed_feedback(self) -> bool:
         self._feedback_timer = None
         self._feedback = None
-        self._refresh_feedback_visibility()
+        self._refresh_summary()
         return False
 
-    def _refresh_feedback_visibility(self) -> None:
-        if self._feedback is None or not self._feedback[1]:
-            self.feedback_label.hide()
-            return
-        kind, text = self._feedback
-        ctx = self.feedback_label.get_style_context()
-        if kind == "warn":
-            ctx.remove_class("cp-muted")
-            ctx.add_class("cp-warning")
-        else:
-            ctx.remove_class("cp-warning")
-            ctx.add_class("cp-muted")
-        self.feedback_label.set_text(text)
-        self.feedback_label.set_tooltip_text(text)
-        self.feedback_label.show()
+    def _greeting(self) -> str:
+        name = self.app.pet_name
+        skin = self.app.sheet.pet.name.split(" — ")[-1]
+        return f"Hi, I’m {name}" + (f" ({skin})" if name != skin else "")
 
-    def update_state(self, carly: dict | None, token: str, busy_flag: bool) -> None:
+    def _refresh_summary(self) -> None:
+        token = self._last_token
+        turns = _conversation_turns(self._last_carly or {}, limit=1)
+        last = turns[-1] if turns else {}
+        title = str(last.get("asked") or self._greeting())
+        detail = str(last.get("error") or last.get("answer") or "What’s on your mind?")
+        warning = False
+        status = ""
+        if self._feedback:
+            kind, status = self._feedback
+            warning = kind == "warn"
+        elif self._last_carly is None or token == "offline":
+            status, warning = "Open Tern to connect", True
+        elif token == "voice":
+            phase = _bridge.voice_phase(self._last_carly)
+            warning = phase == "error"
+            status = "Voice error · check Tern" if warning else f"Voice · {(phase or 'active').capitalize()}"
+        elif token == "working":
+            status = self.app.progress or "Working on it…"
+        elif token == "watch":
+            panes = _bridge.watch_panes(self._last_carly)
+            status = f"Watching agent #{panes[0]}" if len(panes) == 1 else f"Watching {len(panes)} agents"
+        elif token in ("draft", "busy"):
+            status, warning = ("Finish your draft in Tern first" if token == "draft" else "Busy in Tern"), True
+        self.status_label.set_text(status)
+        self.status_label.set_tooltip_text(status or None)
+        ctx = self.status_label.get_style_context()
+        ctx.remove_class("cp-muted" if warning else "cp-warning")
+        ctx.add_class("cp-warning" if warning else "cp-muted")
+        self.recent_title.set_text(" ".join(title.split()))
+        self.recent_detail.set_text(" ".join((status or detail).split()))
+        self.recent.set_tooltip_text(status or "Open conversation")
+        hint = "Send a message" if self.expanded else (f"Message {self.app.pet_name}" if last else "Start new chat")
+        if self.entry.get_placeholder_text() != hint:
+            self.entry.set_placeholder_text(hint)
+
+    def update_state(self, carly: dict | None, token: str) -> None:
         self._last_carly = carly
         self._last_token = token
-        self._last_busy = busy_flag
-        label, style, dot_style = self._status_presentation(carly, token)
-        self.status_label.set_text(label)
-        self.status_label.set_tooltip_text(label)
-        sctx = self.status_label.get_style_context()
-        for cls in ("cp-muted", "cp-warning"):
-            sctx.remove_class(cls)
-        sctx.add_class("cp-warning" if style == "warn" else "cp-muted")
-        dctx = self.status_dot.get_style_context()
-        for cls in ("cp-dot-idle", "cp-dot-work", "cp-dot-warn", "cp-dot-off"):
-            dctx.remove_class(cls)
-        dctx.add_class(dot_style)
-
-        self._sync_voice_controls(carly, token)
-        self._rebuild_history_if_needed(carly)
+        show_recent = token != "working"
+        if self.get_visible() and not self.expanded and self.recent.get_visible() != show_recent:
+            self.recent.set_visible(show_recent)
+            self.reposition_near_pet()
+        self._refresh_summary()
+        if self.expanded:
+            self._rebuild_history_if_needed(carly)
         self._update_controls()
 
-    def _status_presentation(self, carly: dict | None, token: str) -> tuple[str, str, str]:
-        if carly is None or token == "offline":
-            return ("Open Tern to connect", "warn", "cp-dot-off")
-        if token == "voice":
-            phase = ""
-            v = carly.get("voice")
-            if isinstance(v, dict) and isinstance(v.get("phase"), str):
-                phase = v["phase"]
-            if phase == "error":
-                return ("Voice error · check Tern", "warn", "cp-dot-warn")
-            return (f"Voice · {phase.capitalize()}" if phase else "Voice active", "info", "cp-dot-work")
-        if token == "working":
-            steps = _current_steps(carly)
-            if steps:
-                done_n = sum(1 for s in steps if isinstance(s, dict) and s.get("state") == "done")
-                return (f"Working · {done_n} of {len(steps)} steps", "info", "cp-dot-work")
-            return ("Thinking…", "info", "cp-dot-work")
-        if token == "draft":
-            return ("Finish your draft in Tern first", "warn", "cp-dot-warn")
-        if token == "watch":
-            panes = _watch_panes(carly)
-            if len(panes) == 1:
-                return (f"Watching agent #{panes[0]}", "info", "cp-dot-work")
-            if panes:
-                return (f"Watching {len(panes)} agents", "info", "cp-dot-work")
-            return ("Watching agent", "info", "cp-dot-work")
-        if token == "ended":
-            last = _last_turn(carly)
-            if last and str(last.get("error") or ""):
-                return ("Turn ended with an error", "warn", "cp-dot-warn")
-            return ("Reply ready", "info", "cp-dot-idle")
-        if token == "busy":
-            return ("Busy in Tern", "warn", "cp-dot-warn")
-        return ("Connected to Tern", "info", "cp-dot-idle")
-
-    def _voice_phase(self, carly: dict | None) -> str | None:
-        if isinstance(carly, dict):
-            v = carly.get("voice")
-            if isinstance(v, dict) and isinstance(v.get("phase"), str) and v["phase"]:
-                return v["phase"]
-        return None
-
-    def _sync_voice_controls(self, carly: dict | None, _token: str) -> None:
-        phase = self._voice_phase(carly)
-        active = phase is not None and phase not in ("off", "idle", "stopped")
-        label = "Stop voice" if active else "Voice"
-        self.voice_btn.set_label("Stopping…" if (self.voice_pending and not active)
-                                 else "Starting…" if self.voice_pending else label)
-        ctx = self.voice_btn.get_style_context()
-        if active:
-            ctx.add_class("cp-voice-on")
-        else:
-            ctx.remove_class("cp-voice-on")
-
     def _update_controls(self) -> None:
-        carly = self._last_carly
-        phase = self._voice_phase(carly)
-        voice_on = phase is not None and phase not in ("off", "idle", "stopped")
-        connected = carly is not None and self._last_token != "offline"
-        can_compose = (connected and not self._last_busy and not self.send_pending
-                       and not self.voice_pending and not voice_on)
+        self._sync_idle()
+        voice_on = self._last_token == "voice"
+        pending = self.send_pending or self.voice_pending
+        can_compose = not pending and self._last_token in ("idle", "watch", "ended")
         self.entry.set_sensitive(can_compose)
+        if can_compose and self._focus_when_ready:
+            self._focus_entry()
         self.attach_btn.set_sensitive(can_compose and len(self.attachments) < MAX_ATTACHMENTS)
         has_content = bool(self.entry.get_text().strip() or self.attachments)
         self.send_btn.set_sensitive(can_compose and has_content)
-        can_toggle_voice = (connected and not self.voice_pending and not self.send_pending
-                            and (voice_on or (self._last_token != "working" and not self.attachments)))
-        self.voice_btn.set_sensitive(can_toggle_voice)
-        self.tern_btn.set_sensitive(not self.open_pending)
-        self.voice_btn.set_label("Working…" if self.voice_pending else ("Stop voice" if voice_on else "Voice"))
+        can_toggle_voice = (voice_on and not pending) or (can_compose and not self.attachments)
+        for button, symbol in ((self.voice_btn, "wave"), (self.call_btn, "phone"), (self.mic_btn, "mic")):
+            button.set_sensitive(can_toggle_voice)
+            if self._voice_active != voice_on:
+                title = "Stop voice chat" if voice_on else "Start voice chat"
+                button.set_tooltip_text(title)
+                button.get_accessible().set_name(title)
+                button.remove(button.get_child())
+                button.add(_chat_icon("stop" if voice_on else symbol))
+                button.get_child().show()
+                ctx = button.get_style_context()
+                if voice_on:
+                    ctx.add_class("cp-voice-on")
+                else:
+                    ctx.remove_class("cp-voice-on")
+        self._voice_active = voice_on
 
     def _rebuild_history_if_needed(self, carly: dict | None) -> None:
         turns = _conversation_turns(carly, limit=30) if carly is not None else []
         sig = tuple(
             (str(t.get("asked") or ""), str(t.get("answer") or ""), str(t.get("error") or ""),
-             bool(t.get("done")), _steps_done_total(t))
+             bool(t.get("done")))
             for t in turns
-        ) + (self.app.pet_name, carly is None)
+        ) + (self._greeting(), carly is None)
         if sig == self._history_sig:
             return
-        previous_len = self._history_sig
         self._history_sig = sig
-
         adj = self.scroller.get_vadjustment()
-        near_bottom = True
-        if adj is not None:
-            near_bottom = (adj.get_value() + adj.get_page_size()) >= (adj.get_upper() - 48)
+        self._follow_reply = adj.get_value() + adj.get_page_size() >= adj.get_upper() - 12
 
         for child in self.messages_box.get_children():
             self.messages_box.remove(child)
 
         if not turns:
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            box.set_valign(Gtk.Align.CENTER)
-            box.set_vexpand(True)
-            label = Gtk.Label(label=(f"Open Tern to start chatting with {self.app.pet_name}."
-                                     if carly is None else f"Say hello to {self.app.pet_name}!\nWhat would you like to work on?"))
-            label.set_line_wrap(True)
-            label.set_justify(Gtk.Justification.CENTER)
-            label.set_halign(Gtk.Align.CENTER)
-            label.get_style_context().add_class("cp-muted")
-            box.pack_start(label, False, False, 0)
-            self.messages_box.pack_start(box, True, True, 0)
-        else:
-            for turn in turns:
-                self.messages_box.pack_start(self._build_exchange(turn), False, False, 0)
+            self._add_message(self._greeting())
+        for turn in turns:
+            asked = str(turn.get("asked") or "").strip()
+            if asked:
+                self._add_message(asked, user=True)
+            error = str(turn.get("error") or "").strip()
+            answer = str(turn.get("answer") or "").strip()
+            if error or answer:
+                self._add_message(error or answer, failed=bool(error))
+            elif turn.get("done"):
+                self._add_message("(No text reply — check Tern)")
         self.messages_box.show_all()
-        if near_bottom or previous_len is None:
-            GLib.idle_add(self._scroll_to_bottom)
 
-    def _scroll_to_bottom(self) -> bool:
+    def _on_scroll_range_changed(self, _adj: Gtk.Adjustment) -> None:
+        # GTK can allocate wrapped labels a frame after the history changes.
+        if self._follow_reply:
+            self._scroll_to_bottom()
+
+    def _scroll_to_bottom(self) -> None:
         adj = self.scroller.get_vadjustment()
-        if adj is not None:
-            adj.set_value(max(0.0, adj.get_upper() - adj.get_page_size()))
-        return False
+        adj.set_value(max(0.0, adj.get_upper() - adj.get_page_size()))
 
-    def _build_exchange(self, turn: dict) -> Gtk.Widget:
-        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-
-        asked = str(turn.get("asked") or "").strip()
-        if asked:
-            q_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            q_box.set_halign(Gtk.Align.END)
-            cap = Gtk.Label(label="You")
-            cap.get_style_context().add_class("cp-caption-user")
-            cap.set_xalign(1.0)
-            cap.set_halign(Gtk.Align.END)
-            q_box.pack_start(cap, False, False, 0)
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            card.get_style_context().add_class("cp-bubble-user")
-            lbl = self._bubble_label(asked)
-            lbl.set_margin_start(10)
-            lbl.set_margin_end(10)
-            lbl.set_margin_top(7)
-            lbl.set_margin_bottom(7)
-            card.pack_start(lbl, False, False, 0)
-            q_box.pack_start(card, False, False, 0)
-            row.pack_start(q_box, False, False, 0)
-
-        err = str(turn.get("error") or "").strip()
-        ans = str(turn.get("answer") or "").strip()
-        done = bool(turn.get("done"))
-
-        a_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        a_box.set_halign(Gtk.Align.START)
-        cap = Gtk.Label(label=self.app.pet_name)
-        cap.get_style_context().add_class("cp-caption")
-        cap.set_xalign(0.0)
-        a_box.pack_start(cap, False, False, 0)
-
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        card.get_style_context().add_class("cp-bubble-err" if err else "cp-bubble-ai")
-        if err:
-            lbl = self._bubble_label(err)
-            lbl.get_style_context().add_class("cp-error-text")
-        elif ans:
-            lbl = self._bubble_label(ans)
-        elif not done:
-            lbl = self._bubble_label(self._working_line(turn))
-            lbl.get_style_context().add_class("cp-muted")
+    def _add_message(self, text: str, user: bool = False, failed: bool = False) -> None:
+        label = Gtk.Label()
+        label.set_halign(Gtk.Align.END if user else Gtk.Align.START)
+        label.set_xalign(0)
+        label.set_line_wrap(True)
+        label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        label.set_max_width_chars(31)
+        label.set_selectable(True)
+        ctx = label.get_style_context()
+        ctx.add_class("cp-message")
+        if user:
+            ctx.add_class("cp-user")
+            label.set_text(text)
         else:
-            lbl = self._bubble_label("(No text reply — check Tern)")
-            lbl.get_style_context().add_class("cp-muted")
-        lbl.set_margin_start(10)
-        lbl.set_margin_end(10)
-        lbl.set_margin_top(7)
-        lbl.set_margin_bottom(7)
-        card.pack_start(lbl, False, False, 0)
-        a_box.pack_start(card, False, False, 0)
-        row.pack_start(a_box, False, False, 0)
-        return row
-
-    def _working_line(self, turn: dict) -> str:
-        steps = turn.get("steps")
-        if isinstance(steps, list) and steps:
-            done_n = sum(1 for s in steps if isinstance(s, dict) and s.get("state") == "done")
-            return f"Working on it… ({done_n}/{len(steps)} steps done)"
-        return "Thinking…"
-
-    def _bubble_label(self, text: str) -> Gtk.Label:
-        lbl = Gtk.Label(label=text)
-        lbl.set_xalign(0.0)
-        lbl.set_line_wrap(True)
-        lbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        lbl.set_max_width_chars(38)
-        lbl.set_selectable(True)
-        return lbl
+            if failed:
+                ctx.add_class("cp-failed")
+            # Escape the entire reply before admitting inline formatting and web links.
+            markup = GLib.markup_escape_text(text)
+            label.set_markup(re.sub(
+                r"\[([^\[\]\n]+)\]\((https?://[^\s()]+)\)|\*\*([^*\n]+)\*\*",
+                lambda m: f'<a href="{m[2]}">{m[1]}</a>' if m[2] else f"<b>{m[3]}</b>", markup))
+        self.messages_box.pack_start(label, False, False, 0)
 
     # -- bridge actions ------------------------------------------------------
 
-    def _on_send_clicked(self) -> None:
-        if self.send_pending:
+    def _on_send_clicked(self, *_args: Any) -> None:
+        if self.send_pending or not self.send_btn.get_sensitive():
             return
         text = self.entry.get_text().strip()
         images = [item["png"] for item in self.attachments]
         if not text and not images:
-            return
-        # Respect current ready state even if clicked via keyboard before signal settled.
-        if self._last_carly is None or self._last_busy:
-            self.set_feedback("warn", self.status_label.get_text())
             return
         self.send_pending = True
         self._update_controls()
         self.set_feedback("info", f"Sending to {self.app.pet_name}…")
         self.app.worker.submit(
             lambda t: t.send(text, images),
-            self._on_send_done,
+            self._on_send_done, finish_on_quit=True,
         )
 
     def _on_send_done(self, ok: bool, payload: Any) -> None:
@@ -1765,19 +1843,17 @@ class ChatWindow(Gtk.Window):
             self.set_feedback("warn", msg)
         self._update_controls()
         if self.get_visible():
-            self.entry.grab_focus()
+            self.entry.grab_focus_without_selecting()
         self.app.request_poll(delay_ms=60, force=True)
 
     def _on_voice_clicked(self, *_args: Any) -> None:
         if self.voice_pending:
             return
-        phase = self._voice_phase(self._last_carly)
-        active = phase is not None and phase not in ("off", "idle", "stopped")
-        start = not active
+        start = self._last_token != "voice"
         self.voice_pending = True
-        self.voice_btn.set_sensitive(False)
-        self.voice_btn.set_label("Working…")
-        self.app.worker.submit(lambda t: t.voice(start), self._on_voice_done, start)
+        self._update_controls()
+        self.set_feedback("info", "Connecting voice…" if start else "Ending voice…")
+        self.app.worker.submit(lambda t: t.voice(start), self._on_voice_done, start, finish_on_quit=not start)
 
     def _on_voice_done(self, ok: bool, payload: Any, start: bool) -> None:
         self.voice_pending = False
@@ -1790,9 +1866,6 @@ class ChatWindow(Gtk.Window):
             )
             self.set_feedback("warn", msg)
         self.app.request_poll(delay_ms=60, force=True)
-
-    def _on_open_tern_clicked(self, *_args: Any) -> None:
-        self.app.open_tern()
 
     def show_action_result(self, ok: bool, payload: Any, action_name: str) -> None:
         if ok and payload == "sent":
@@ -1821,8 +1894,8 @@ def setup_layer_shell_for_window(win: Gtk.Window, keyboard: bool, top_layer: boo
         mode = GtkLayerShell.KeyboardMode.ON_DEMAND if keyboard else GtkLayerShell.KeyboardMode.NONE
         GtkLayerShell.set_keyboard_mode(win, mode)
         GtkLayerShell.set_exclusive_zone(win, 0)
-        for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.BOTTOM):
-            GtkLayerShell.set_anchor(win, edge, False)
+        GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.LEFT, True)
+        GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.TOP, True)
         return True
     except Exception as exc:
         print(f"{APP_ID}: layer-shell setup skipped: {exc}", file=sys.stderr)
@@ -1859,6 +1932,10 @@ class PetWindow(Gtk.Window):
                 self.set_visual(visual)
 
         self.layer_active = setup_layer_shell_for_window(self, keyboard=False, top_layer=False)
+        if self.layer_active:
+            GtkLayerShell.set_namespace(self, "carly-pet-sprite")
+        self._drag_layer: _DragLayer | None = None
+        self._drag_tick: int | None = None
         self.width = 144
         self.height = 156
         self.pos_x = 0
@@ -1881,6 +1958,7 @@ class PetWindow(Gtk.Window):
         self.connect("button-press-event", self._on_button_press)
         self.connect("motion-notify-event", self._on_motion)
         self.connect("button-release-event", self._on_button_release)
+        self.connect("hide", lambda *_: self._finish_drag())
         self.connect("enter-notify-event", self._on_enter)
         self.connect("leave-notify-event", self._on_leave)
         self.connect("configure-event", self._on_configure)
@@ -1901,27 +1979,9 @@ class PetWindow(Gtk.Window):
     def set_position_xy(self, x: float, y: float) -> None:
         self.pos_x, self.pos_y = int(round(x)), int(round(y))
         if self.layer_active:
-            self._layer_move(self.pos_x, self.pos_y)
+            _move_layer(self._drag_layer or self, self.pos_x, self.pos_y)
         else:
             self.move(self.pos_x, self.pos_y)
-
-    def _layer_move(self, x: int, y: int) -> None:
-        display = Gdk.Display.get_default()
-        mon = display.get_monitor_at_point(int(x + self.width / 2), int(y + self.height / 2))
-        if mon is None:
-            mon = display.get_primary_monitor() or display.get_monitor(0)
-        if mon is None or GtkLayerShell is None:
-            return
-        area = mon.get_workarea() or mon.get_geometry()
-        GtkLayerShell.set_monitor(self, mon)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, False)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, False)
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.LEFT, x - area.x)
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, y - area.y)
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, 0)
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, 0)
 
     def place_initial(self, x: float, y: float) -> None:
         self.width = max(24, round(96 * self.app.settings["scale"]))
@@ -1952,18 +2012,21 @@ class PetWindow(Gtk.Window):
         self.queue_draw()
 
     def set_pose(self, pose: str) -> None:
-        if pose not in POSE_ORDER:
-            pose = "idle"
-        if self.pose != pose:
-            self.pose = pose
-            self.frame_index = 0
+        if self.pose == pose and self._anim_id is not None:
+            return
+        self.pose = pose
+        self.frame_index = 0
         self._restart_anim_timer()
         self.queue_draw()
 
     def move_cue(self, cue: str) -> None:
+        # Movement ticks can arrive much faster than animation frames.
+        if self.motion_cue == cue and self._anim_id is not None:
+            return
         prev_pose = self._effective_pose()
+        was_sitting = self._is_sitting()
         self.motion_cue = cue
-        if self._effective_pose() != prev_pose:
+        if self._effective_pose() != prev_pose or was_sitting != self._is_sitting():
             self.frame_index = 0
         self._restart_anim_timer()
         self.queue_draw()
@@ -2000,10 +2063,9 @@ class PetWindow(Gtk.Window):
         return max(16, round(secs * 1000))
 
     def _restart_anim_timer(self) -> None:
-        if self._anim_id is not None:
-            GLib.source_remove(self._anim_id)
-            self._anim_id = None
-        self._anim_id = GLib.timeout_add(self._frame_interval_ms(), self._advance_frame)
+        self.stop_animations()
+        if self.get_visible():
+            self._anim_id = GLib.timeout_add(self._frame_interval_ms(), self._advance_frame)
 
     def stop_animations(self) -> None:
         if self._anim_id is not None:
@@ -2021,7 +2083,7 @@ class PetWindow(Gtk.Window):
         self.frame_index = nxt
         if nxt == 0 and self.pose in ("celebrate", "error"):
             self.pose = "working" if self.app.current_working else "idle"
-        self.queue_draw()
+        (self._drag_layer or self).queue_draw()
         self._anim_id = GLib.timeout_add(self._frame_interval_ms(), self._advance_frame)
         return False
 
@@ -2071,12 +2133,16 @@ class PetWindow(Gtk.Window):
         return False
 
     def _on_button_press(self, _widget: Gtk.Widget, event: Gdk.EventButton) -> bool:
+        if event.type != Gdk.EventType.BUTTON_PRESS:
+            return False
         if event.button == 1:
             self._button_down = True
             self._dragging = False
             self._press_root = event.get_root_coords()
             self._press_win = (self.pos_x, self.pos_y)
             self._last_motion_x = self._press_root[0]
+            if self.layer_active:
+                self._drag_tick = _track_drag(self, self._drag_to)
             return True
         if event.button == 3:
             self.app.show_pet_menu(event)
@@ -2087,32 +2153,57 @@ class PetWindow(Gtk.Window):
         if not self._button_down or not (event.state & Gdk.ModifierType.BUTTON1_MASK):
             self._set_cursor("pointer")
             return False
-        rx, ry = event.get_root_coords()
+        if not self.layer_active:
+            self._drag_to(*event.get_root_coords())
+        return True
+
+    def _drag_to(self, rx: float, ry: float) -> None:
         dx, dy = rx - self._press_root[0], ry - self._press_root[1]
         if not self._dragging and abs(dx) + abs(dy) >= 5:
             self._dragging = True
             self._set_cursor("grabbing")
             self.app.on_pet_drag_started()
-        if self._dragging:
-            nx = self._press_win[0] + dx
-            ny = self._press_win[1] + dy
-            mdx = rx - self._last_motion_x
-            self._last_motion_x = rx
-            if abs(mdx) >= 1:
-                self.direction = "left" if mdx < 0 else "right"
-            self.set_position_xy(nx, ny)
-            self.app.on_pet_moved()
-        return True
+            if self.layer_active:
+                self._drag_layer = _DragLayer(self, *self._press_win, self._on_draw)
+        if not self._dragging:
+            return
+        nx, ny = round(self._press_win[0] + dx), round(self._press_win[1] + dy)
+        if (nx, ny) == (self.pos_x, self.pos_y):
+            return
+        mdx = rx - self._last_motion_x
+        self._last_motion_x = rx
+        if abs(mdx) >= 1:
+            direction = "left" if mdx < 0 else "right"
+            if self.direction != direction:
+                self.direction = direction
+                self.frame_index = 0
+                self._restart_anim_timer()
+                (self._drag_layer or self).queue_draw()
+        self.set_position_xy(nx, ny)
+        self.app.on_pet_moved()
 
-    def _on_button_release(self, _widget: Gtk.Widget, event: Gdk.EventButton) -> bool:
-        if event.button != 1:
-            return False
-        was_drag = self._dragging
+    def _finish_drag(self) -> None:
         self._button_down = False
         self._dragging = False
-        self.direction = None
+        if self.direction is not None:
+            self.direction = None
+            self.frame_index = 0
+            self._restart_anim_timer()
+        if self._drag_tick is not None:
+            self.remove_tick_callback(self._drag_tick)
+            self._drag_tick = None
+        if self._drag_layer is not None:
+            self._drag_layer.finish(self, self.pos_x, self.pos_y)
+            self._drag_layer = None
         self._set_cursor("pointer")
         self.queue_draw()
+
+    def _on_button_release(self, _widget: Gtk.Widget, event: Gdk.EventButton) -> bool:
+        if event.button != 1 or not self._button_down:
+            return False
+        self._drag_to(*event.get_root_coords())
+        was_drag = self._dragging
+        self._finish_drag()
         if was_drag:
             self.app.on_pet_drag_finished((self.pos_x, self.pos_y))
         else:
@@ -2129,43 +2220,36 @@ class BridgeWorker:
 
     def __init__(self) -> None:
         self.jobs: queue.Queue = queue.Queue()
+        self.stopping = threading.Event()
         self.thread = threading.Thread(target=self._run, name="carly-pet-bridge", daemon=True)
-        self._stop = False
         self.thread.start()
 
-    def submit(self, fn: Callable[[Any], Any], callback: Callable[..., Any], *extra: Any) -> None:
-        self.jobs.put(("async", fn, callback, extra, None))
-
-    def submit_sync(self, fn: Callable[[Any], Any], timeout: float) -> tuple[bool, Any]:
-        q: queue.Queue = queue.Queue(maxsize=1)
-        self.jobs.put(("sync", fn, None, (), q))
-        try:
-            return q.get(timeout=timeout)
-        except queue.Empty:
-            return (False, "Timed out waiting for Tern.")
+    def submit(self, fn: Callable[[_bridge.Tern], Any], callback: Callable[..., Any],
+               *extra: Any, finish_on_quit: bool = False) -> None:
+        self.jobs.put((finish_on_quit, (fn, callback, extra)))
 
     def _run(self) -> None:
-        tern: Any = None
-        while True:
-            item = self.jobs.get()
-            if item is None:
-                return
-            kind, fn, callback, extra, q = item
-            try:
-                if tern is None:
-                    tern = _bridge.Tern()
-                value = fn(tern)
-                ok, payload = True, value
-            except Exception as exc:  # Surface bridge errors in the UI instead of crashing the worker.
-                ok, payload = False, exc
-            if kind == "sync":
-                if q is not None:
-                    q.put((ok, payload))
-            else:
-                GLib.idle_add(_deliver_callback, callback, ok, payload, extra)
+        tern = _bridge.Tern()
+        for finish_on_quit, job in iter(self.jobs.get, None):
+            if finish_on_quit or not self.stopping.is_set():
+                self._dispatch(tern, *job)
+            del job  # Release sent text and images before waiting for the next job.
+        if tern.end_pet_voice() != "sent":
+            print("Carly Pet: could not confirm voice stopped. Check Tern.", file=sys.stderr)
+
+    @staticmethod
+    def _dispatch(tern: _bridge.Tern, fn: Callable, callback: Callable, extra: tuple) -> None:
+        try:
+            payload = fn(tern)
+        except Exception as exc:
+            GLib.idle_add(_deliver_callback, callback, False, exc, extra)
+        else:
+            GLib.idle_add(_deliver_callback, callback, True, payload, extra)
 
     def stop(self) -> None:
+        self.stopping.set()
         self.jobs.put(None)
+        self.thread.join()
 
 
 def _deliver_callback(callback: Callable[..., Any], ok: bool, payload: Any, extra: tuple) -> bool:
@@ -2193,17 +2277,21 @@ class SingleInstance:
     def acquire_or_forward(self, forward_cmd: str) -> str:
         """Return 'primary' to run the app, 'forwarded' to exit 0, or 'error' to exit 1."""
         if not self.enabled:
-            self._open_socket()
             return "primary"
         try:
-            fd = os.open(str(self.lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+            fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        except OSError as exc:
+            print(f"{APP_ID}: cannot open instance lock: {exc}", file=sys.stderr)
+            return "error"
+        try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            try:
-                os.close(fd)
-            except OSError:
-                pass
+        except BlockingIOError:
+            os.close(fd)
             return "forwarded" if self._forward(forward_cmd) else "error"
+        except OSError as exc:
+            os.close(fd)
+            print(f"{APP_ID}: cannot lock instance: {exc}", file=sys.stderr)
+            return "error"
         self.lock_fd = fd
         try:
             self.sock_path.unlink()
@@ -2282,53 +2370,18 @@ class SingleInstance:
 # Helpers over state["carly"] dicts
 # ---------------------------------------------------------------------------
 
-def _last_turn(carly: dict) -> dict | None:
-    turns = carly.get("turns")
-    if isinstance(turns, list) and turns and isinstance(turns[-1], dict):
-        return turns[-1]
-    return None
-
-
-def _current_steps(carly: dict) -> list:
-    last = _last_turn(carly)
-    if last and isinstance(last.get("steps"), list):
-        return last["steps"]
-    return []
-
-
-def _steps_done_total(turn: dict) -> tuple[int, int]:
-    steps = turn.get("steps")
-    if not isinstance(steps, list):
-        return (0, 0)
-    done_n = sum(1 for s in steps if isinstance(s, dict) and s.get("state") == "done")
-    return (done_n, len(steps))
-
-
 def _conversation_turns(carly: dict, limit: int = 30) -> list[dict]:
     turns = carly.get("turns")
     if not isinstance(turns, list):
         return []
-    active = [t for t in turns if isinstance(t, dict) and t.get("past") is not True]
-    return active[-limit:]
-
-
-def _watch_panes(carly: dict) -> list[int]:
-    tasks = carly.get("tasks")
-    if not isinstance(tasks, list):
-        return []
-    panes: list[int] = []
-    for task in tasks:
-        if not isinstance(task, dict):
-            continue
-        pane = task.get("pane")
-        if (task.get("on") != "agent_finished" or task.get("paused")
-                or not isinstance(pane, int) or isinstance(pane, bool)
-                or task.get("title") != f"{APP_TITLE} · Agent #{pane}"
-                or task.get("by") not in ("carly", "plugin:carly-pet")):
-            continue
-        if pane not in panes:
-            panes.append(pane)
-    return panes
+    active = []
+    for turn in reversed(turns):
+        if isinstance(turn, dict) and turn.get("past") is not True:
+            active.append(turn)
+            if len(active) == limit:
+                break
+    active.reverse()
+    return active
 
 
 class TurnMonitor:
@@ -2336,33 +2389,30 @@ class TurnMonitor:
 
     def __init__(self) -> None:
         self.last_key: tuple | None = None
+        self.working_turn: int | None = None
 
     def receive(self, carly: dict | None, token: str) -> tuple | None:
+        previous = self.last_key
         if carly is None:
-            key: tuple = ("offline",)
-        elif token == "working":
-            key = ("working",)
+            self.last_key = None
+            return ("idle",) if previous == ("working",) else None
+        last = _bridge.last_turn(carly)
+        turn = hash((len(carly["turns"]), str(last.get("asked") or ""))) if last else None
+        # Retain the in-flight question across a disconnect, not the conversation.
+        resumed = turn is not None and turn == self.working_turn
+        self.working_turn = turn if token == "working" else None
+        if token == "working":
+            self.last_key = ("working",)
+        elif last and last.get("done") is True and last.get("past") is not True:
+            error = str(last.get("error") or "")
+            reply = error or str(last.get("answer") or "")
+            self.last_key = ("completed", turn, bool(error), hash(reply))
+            if (previous is None and not resumed) or previous == self.last_key:
+                return None
+            return ("result", bool(error), " ".join(reply[:240].split()))
         else:
-            last = _last_turn(carly)
-            if last is not None and last.get("done") is True and last.get("past") is not True:
-                question = str(last.get("asked") or "")
-                error = str(last.get("error") or "")
-                answer = str(last.get("answer") or "")
-                digest = hashlib.sha256("\x00".join((str(len(carly.get("turns") or [])), question, error, answer)).encode()).hexdigest()[:20]
-                key = ("completed", digest, bool(error), error if error else answer)
-            else:
-                key = ("idle",)
-        prev = self.last_key
-        self.last_key = key
-        if prev is None or prev == key:
-            return None
-        if key[0] == "completed":
-            raw = key[3]
-            preview = " ".join(raw.split())[:240]
-            return ("result", bool(key[2]), preview)
-        if key[0] == "working":
-            return ("working",)
-        return ("idle",)
+            self.last_key = ("idle",)
+        return self.last_key if previous != self.last_key else None
 
 
 # ---------------------------------------------------------------------------
@@ -2374,7 +2424,7 @@ class CarlyPetApp:
                  start_with_chat: bool = False) -> None:
         self.settings = settings
         self.artwork_dir = artwork_dir
-        self.is_x11 = Gdk.Display.get_default().__class__.__name__.lower().find("x11") >= 0 or self._is_x11_display()
+        self.is_x11 = "x11" in type(Gdk.Display.get_default()).__name__.lower()
         self.shutting_down = False
 
         # GTK CSS scoped to Carly Pet windows and menus.
@@ -2388,6 +2438,8 @@ class CarlyPetApp:
         if not self.pets:
             raise RuntimeError("No readable pet artwork found. Reinstall Carly Pet to restore Artwork/.")
         self.sheet = self._load_selected_sheet()
+        self._watched_pet = self.sheet.pet
+        self._art_revision = self._watched_pet.revision()
 
         self.worker = BridgeWorker()
         self.monitor = TurnMonitor()
@@ -2405,16 +2457,14 @@ class CarlyPetApp:
 
         self.menu: Gtk.Menu | None = None
         self.menu_open = False
-        self.current_working = False
-        self.last_carly: dict | None = None
-        self.last_token = "offline"
-        self.voice_phase: str | None = None
+        self.progress: str | None = None
 
         self.pending_result: tuple[bool, str] | None = None
         self.notice_active = False
 
         self._poll_id: int | None = None
         self.poll_in_flight = False
+        self._opening_tern = False
         self._motion_id: int | None = None
         self._save_id: int | None = None
 
@@ -2427,6 +2477,7 @@ class CarlyPetApp:
             self.shortcut = bind_visibility(self.toggle_visibility)
         self.pet_win.show_all()
         self.pet_win.move_cue(CUE_REST)
+        self.resume_motion()
         self.request_poll(delay_ms=30)
         if start_with_chat:
             GLib.idle_add(lambda: (self.open_chat(), False)[1])
@@ -2438,14 +2489,6 @@ class CarlyPetApp:
             add_sig = GLib.unix_signal_add
         add_sig(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.quit)
         add_sig(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.quit)
-
-    @staticmethod
-    def _is_x11_display() -> bool:
-        backend = os.environ.get("GDK_BACKEND", "")
-        if "x11" in backend:
-            return True
-        name = type(Gdk.Display.get_default()).__name__.lower()
-        return "x11" in name
 
     # -- pet identity and selection -----------------------------------------
 
@@ -2475,12 +2518,39 @@ class CarlyPetApp:
         except ValueError as exc:
             self.show_dialog("Could not load pet", str(exc), parent=self.chat if self.chat.get_visible() else self.pet_win)
             return
+        self._apply_sheet(sheet)
+
+    def _apply_sheet(self, sheet: SpriteSheet) -> None:
         self.sheet = sheet
-        self.settings["pet"] = spec.id
+        self._watched_pet = sheet.pet
+        self._art_revision = sheet.pet.revision()
         self.pet_win.set_sheet(sheet)
         self.chat.set_portrait(sheet.portrait_pixbuf)
         self.chat.set_identity(self.pet_name)
-        self._save_soon()
+        if self.settings["pet"] != sheet.pet.id:
+            self.settings["pet"] = sheet.pet.id
+            self._save_soon()
+
+    def _refresh_artwork(self) -> None:
+        # Reuse the existing wake-up; never decode images on unchanged ticks.
+        target = self._watched_pet
+        if self.pet_win._button_down or target.revision() == self._art_revision:
+            return
+        self.pets = discover_pets(artwork_dir=self.artwork_dir)
+        current = next((p for p in self.pets if p.id == target.id or
+                        (target.package and p.package == target.package)), None)
+        self._watched_pet = current or target
+        self._art_revision = self._watched_pet.revision()
+        if current is None:
+            return
+        try:
+            sheet = SpriteSheet(current)
+        except ValueError:
+            # An editor may still be writing. Keep the last good frames and
+            # try again on the next change, including an atomic replacement.
+            return
+        if current.revision() == self._art_revision:
+            self._apply_sheet(sheet)
 
     def prompt_rename(self) -> None:
         parent = self.chat if self.chat.get_visible() else self.pet_win
@@ -2561,17 +2631,13 @@ class CarlyPetApp:
         return (float(px), float(py)), self.workarea_for_point(px, py)
 
     def _place_initial_pet(self) -> None:
-        wa = self.workarea_for_point(self.screen_rects_union().mid_x, self.screen_rects_union().mid_y)
-        px = self.settings["pet_x"]
-        py = self.settings["pet_y"]
-        pw, ph = round(96 * self.settings["scale"]), round(104 * self.settings["scale"])
-        if px is not None and py is not None:
-            all_union = self.screen_rects_union()
-            if all_union.contains(px + pw / 2, py + ph / 2):
-                pos = (float(px), float(py))
-            else:
-                pos = (wa.right - pw - 36, wa.bottom - ph - 36)
+        screens = self.screen_rects_union()
+        px, py = self.settings["pet_x"], self.settings["pet_y"]
+        pw, ph = self.pet_win.width, self.pet_win.height
+        if px is not None and py is not None and screens.contains(px + pw / 2, py + ph / 2):
+            pos = (px, py)
         else:
+            wa = self.workarea_for_point(screens.mid_x, screens.mid_y)
             pos = (wa.right - pw - 36, wa.bottom - ph - 36)
         self.pet_win.place_initial(pos[0], pos[1])
         self.home = (float(self.pet_win.pos_x), float(self.pet_win.pos_y))
@@ -2599,19 +2665,26 @@ class CarlyPetApp:
         if not self.current_working:
             self.pet_win.set_pose("idle")
         self.chat.show_panel()
-        self.chat.update_state(self.last_carly, self.last_token, self._busy_now())
+        self.request_poll(force=True)
 
     def on_chat_hidden(self) -> None:
         if self.shutting_down:
             return
-        self._save_soon()
+        self.worker.submit(lambda t: t.end_pet_voice(), self._on_voice_closed)
+        self.bubble.dismiss()
+        self.show_progress()
         self.resume_motion(returning=False)
+
+    def _on_voice_closed(self, ok: bool, payload: Any) -> None:
+        if not ok or payload != "sent":
+            self.show_dialog("Could not confirm voice stopped", "Check the microphone in Tern.", self.pet_win)
 
     def on_pet_moved(self) -> None:
         if self.chat.get_visible():
-            self.chat.reposition_near_pet()
-        if self.bubble.get_visible():
-            self.bubble.reposition(self.pet_win.rect(), self.workarea_for_point(self.pet_win.rect().mid_x, self.pet_win.rect().mid_y))
+            self.chat.reposition_near_pet(moved=True)
+        elif self.bubble.get_visible():
+            rect = self.pet_win.rect()
+            self.bubble.reposition(rect, self.workarea_for_point(rect.mid_x, rect.mid_y))
 
     # -- motion control ------------------------------------------------------
 
@@ -2632,9 +2705,8 @@ class CarlyPetApp:
             self.shutting_down
             or not self.pet_win.get_visible()
             or self.chat.get_visible()
-            or self.pet_win._dragging
+            or self.pet_win._button_down
             or self.menu_open
-            or self.pending_result is not None
             or self.notice_active
             or self.current_working
         )
@@ -2643,28 +2715,29 @@ class CarlyPetApp:
         self._cancel_motion_tick()
         if self.motion_paused():
             return
+        if self.pending_result is not None:
+            # A menu or mode change interrupted a delivery. Don't lose the notice.
+            self.deliver_here()
+            return
         now = time.monotonic()
         wa = self.workarea_for_point(self.pet_win.rect().mid_x, self.pet_win.rect().mid_y)
         step = self.motion.resume(self.settings["movement"], now,
                                   (self.pet_win.pos_x, self.pet_win.pos_y),
                                   (self.pet_win.width, self.pet_win.height),
                                   self.home, wa, returning)
-        self._apply_motion_step(step, arrival_kind="normal")
+        self._apply_motion_step(step)
 
-    def _apply_motion_step(self, step: MotionStep, arrival_kind: str) -> None:
+    def _apply_motion_step(self, step: MotionStep) -> None:
         self.pet_win.move_cue(step.cue)
         if step.origin is not None:
             self.pet_win.set_position_xy(*step.origin)
             self.on_pet_moved()
         if step.arrived:
-            if arrival_kind == "deliver":
-                self.deliver_here()
-            return
-        self._cancel_motion_tick()
-        if step.delay is not None and not self.motion_paused():
-            self._motion_id = GLib.timeout_add(max(16, round(step.delay * 1000)), self._motion_tick, arrival_kind)
+            self.deliver_here()
+        elif step.delay is not None and not self.motion_paused():
+            self._motion_id = GLib.timeout_add(max(16, round(step.delay * 1000)), self._motion_tick)
 
-    def _motion_tick(self, arrival_kind: str) -> bool:
+    def _motion_tick(self) -> bool:
         self._motion_id = None
         if self.motion_paused():
             return False
@@ -2677,7 +2750,7 @@ class CarlyPetApp:
             lambda: self.workarea_for_point(pos[0] + size[0] / 2, pos[1] + size[1] / 2),
             self.pointer_info,
         )
-        self._apply_motion_step(step, arrival_kind)
+        self._apply_motion_step(step)
         return False
 
     def on_pet_drag_started(self) -> None:
@@ -2687,6 +2760,8 @@ class CarlyPetApp:
 
     def on_pet_drag_finished(self, pos: tuple[float, float]) -> None:
         self.home = (float(pos[0]), float(pos[1]))
+        if self.chat.get_visible():
+            self.chat.reposition_near_pet(moved=True)
         self.settings["pet_x"] = int(self.home[0])
         self.settings["pet_y"] = int(self.home[1])
         self._save_soon()
@@ -2694,22 +2769,21 @@ class CarlyPetApp:
 
     # -- observation polling -------------------------------------------------
 
-    def _busy_now(self) -> bool:
-        if self.last_carly is None:
-            return True
-        try:
-            return bool(_bridge.busy(self.last_carly))
-        except Exception:
-            return True
+    @property
+    def current_working(self) -> bool:
+        return self.progress is not None
 
-    def _token_now(self, carly: dict | None) -> str:
-        if carly is None:
-            return "offline"
-        try:
-            tok = _bridge.status(carly)
-            return tok if isinstance(tok, str) and tok else "idle"
-        except Exception:
-            return "idle"
+    def _working_line(self, carly: dict) -> str:
+        steps = (_bridge.last_turn(carly) or {}).get("steps")
+        if isinstance(steps, list) and steps:
+            done = sum(1 for step in steps if isinstance(step, dict) and step.get("state") == "done")
+            return f"Working on it… ({done}/{len(steps)} steps done)"
+        return "Working on it…" if self.settings["chatter"] else "Working…"
+
+    def show_progress(self) -> None:
+        if (self.progress and self.pet_win.get_visible() and not self.chat.expanded
+                and self.bubble.current_text != self.progress):
+            self._show_bubble(self.progress, failed=False, seconds=None)
 
     def request_poll(self, delay_ms: int = 0, force: bool = False) -> None:
         if self.shutting_down:
@@ -2732,6 +2806,7 @@ class CarlyPetApp:
         if self.poll_in_flight:
             self._poll_id = GLib.timeout_add(250, self._poll_tick)
             return False
+        self._refresh_artwork()
         self.poll_in_flight = True
         self.worker.submit(lambda t: t.observe(), self._on_observed)
         return False
@@ -2741,38 +2816,17 @@ class CarlyPetApp:
         if self.shutting_down or not self.pet_win.get_visible():
             return
         carly = payload if (ok and isinstance(payload, dict)) else None
-        self.last_carly = carly
-        token = self._token_now(carly)
-        self.last_token = token
-
-        self.voice_phase = None
-        if isinstance(carly, dict):
-            v = carly.get("voice")
-            if isinstance(v, dict) and isinstance(v.get("phase"), str) and v["phase"]:
-                self.voice_phase = v["phase"]
-        self.current_working = (token == "working")
-
+        token = _bridge.status(carly)
+        self.progress = self._working_line(carly) if token == "working" else None
         if self.chat.get_visible():
-            self.chat.update_state(carly, token, self._busy_now())
+            self.chat.update_state(carly, token)
 
-        event = self.monitor.receive(carly, token)
-        # Losing the relay must not recall an answer already being delivered or dismiss a notice.
-        if carly is None:
-            if self.pending_result is None and not self.notice_active:
-                if self.current_working and self.pet_win.pose != "celebrate":
-                    self.pet_win.set_pose("working")
-                elif self.pet_win.pose == "working":
-                    self.pet_win.set_pose("idle")
-                    self.resume_motion(returning=True)
-        elif event is not None:
-            self._handle_turn_event(event)
-
-        if carly is not None:
-            if self.current_working and self.pet_win.pose not in ("celebrate", "error"):
-                self.pet_win.set_pose("working")
-            elif not self.current_working and self.pet_win.pose == "working":
-                self.pet_win.set_pose("idle")
-                self.resume_motion(returning=True)
+        # A relay outage must not cancel a reply already on its way.
+        if carly is not None or (self.pending_result is None and not self.notice_active):
+            event = self.monitor.receive(carly, token)
+            if event is not None:
+                self._handle_turn_event(event)
+        self.show_progress()
 
         next_ms = 3000 if (ok and carly is None) else (950 if (self.current_working or self.chat.get_visible()) else 1700)
         if not ok:
@@ -2786,9 +2840,6 @@ class CarlyPetApp:
         self.pending_result = None
         if kind == "working":
             self.pet_win.set_pose("working")
-            if self.settings["chatter"] and self.voice_phase is None and self.pet_win.get_visible() and not self.chat.get_visible():
-                self.bubble.show_text("Let me take a look…", self.pet_name, failed=False, seconds=3.0)
-                self._anchor_bubble()
         elif kind == "idle":
             self.pet_win.set_pose("idle")
             self.resume_motion(returning=True)
@@ -2796,9 +2847,8 @@ class CarlyPetApp:
             failed, preview = bool(event[1]), str(event[2] or "")
             if self.chat.get_visible():
                 self.pet_win.set_pose("error" if failed else "celebrate")
-                if self.settings["show_previews"] and preview:
-                    self.bubble.show_text(preview, self.pet_name, failed=failed, seconds=7.0)
-                    self._anchor_bubble()
+                if not self.chat.expanded and self.settings["show_previews"] and preview:
+                    self._show_bubble(preview, failed=failed, seconds=7.0)
                 return
             self.pending_result = (failed, preview)
             if self.settings["movement"] == "stay":
@@ -2810,7 +2860,7 @@ class CarlyPetApp:
             size = (self.pet_win.width, self.pet_win.height)
             step = self.motion.deliver(now, pos, size, pointer, wa)
             self.pet_win.set_pose("idle")
-            self._apply_motion_step(step, arrival_kind="deliver")
+            self._apply_motion_step(step)
 
     def deliver_here(self) -> None:
         result = self.pending_result
@@ -2826,12 +2876,13 @@ class CarlyPetApp:
             text = f"Reply ready. Click to open {self.pet_name}."
         self.pet_win.set_pose("error" if failed else "celebrate")
         self.notice_active = True
-        self.bubble.show_text(text, self.pet_name, failed=failed, seconds=8.0, on_dismiss=self._on_notice_done)
-        self._anchor_bubble()
+        self._show_bubble(text, failed=failed, seconds=8.0, on_dismiss=self._on_notice_done)
 
-    def _anchor_bubble(self) -> None:
+    def _show_bubble(self, text: str, failed: bool, seconds: float | None,
+                     on_dismiss: Callable[[], None] | None = None) -> None:
         rect = self.pet_win.rect()
-        self.bubble.reposition(rect, self.workarea_for_point(rect.mid_x, rect.mid_y))
+        area = self.workarea_for_point(rect.mid_x, rect.mid_y)
+        self.bubble.show_text(text, self.pet_name, rect, area, failed, seconds, on_dismiss)
 
     def _on_notice_done(self) -> None:
         self.notice_active = False
@@ -2869,6 +2920,7 @@ class CarlyPetApp:
         pet_sub = Gtk.Menu()
         pet_sub.get_style_context().add_class("carly-pet-menu")
         p_group: list[Gtk.RadioMenuItem] = []
+        self.pets = discover_pets(artwork_dir=self.artwork_dir)
         for spec in self.pets:
             ri = Gtk.RadioMenuItem(group=p_group[-1] if p_group else None, label=spec.name)
             ri.set_active(spec.path.resolve() == self.sheet.pet.path.resolve())
@@ -2934,13 +2986,14 @@ class CarlyPetApp:
 
     def toggle_setting(self, key: str) -> None:
         self.settings[key] = not bool(self.settings[key])
-        if key == "show_previews" and not self.settings["show_previews"] and self.notice_active:
-            self.bubble.dismiss()
-            self._on_notice_done()
+        if key == "show_previews" and not self.settings["show_previews"]:
+            self.bubble.dismiss(notify=True)
         self._save_soon()
 
     def set_scale(self, scale: float) -> None:
         self.settings["scale"] = float(scale)
+        if self.chat._anchor is not None:
+            self.pet_win.set_position_xy(*self.chat._anchor)
         self.pet_win.apply_scale(scale)
         self.home = (float(self.pet_win.pos_x), float(self.pet_win.pos_y))
         self.settings["pet_x"] = int(self.home[0])
@@ -2980,6 +3033,7 @@ class CarlyPetApp:
         self.pending_result = None
         self.notice_active = False
         self.monitor = TurnMonitor()
+        self.progress = None
 
     def show_pet_from_external(self) -> None:
         self.pet_win.show_all()
@@ -2988,13 +3042,17 @@ class CarlyPetApp:
         self.request_poll(force=True)
 
     def open_tern(self) -> None:
+        if self._opening_tern:
+            return
+        self._opening_tern = True
+
         def _done(ok: bool, payload: Any) -> None:
+            self._opening_tern = False
             if self.chat.get_visible():
                 self.chat.show_action_result(ok, payload, "open")
             elif self.pet_win.get_visible() and not (ok and payload == "sent"):
                 msg = payload if isinstance(payload, str) and payload else "Could not open Tern."
-                self.bubble.show_text(msg, self.pet_name, failed=True, seconds=5.0)
-                self._anchor_bubble()
+                self._show_bubble(msg, failed=True, seconds=5.0)
         self.worker.submit(lambda t: t.open(), _done)
 
     # -- persistence & lifecycle --------------------------------------------
@@ -3020,19 +3078,11 @@ class CarlyPetApp:
             if sid is not None:
                 GLib.source_remove(sid)
                 setattr(self, attr, None)
-        # Stop voice capture on quit if Tern reports a live voice phase so the mic is never left open.
-        if self.voice_phase is not None and self.voice_phase not in ("off", "idle", "stopped"):
-            self.worker.submit_sync(lambda t: t.voice(False), timeout=2.5)
-
         if self.shortcut:
             self.shortcut.close()
         self.settings.save()
         self.pet_win.stop_animations()
         self.bubble.dismiss()
-        instance = getattr(self, "single_instance", None)
-        if instance is not None:
-            instance.close()
-        self.worker.stop()
         self.chat.destroy()
         self.pet_win.destroy()
         Gtk.main_quit()
@@ -3115,7 +3165,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if role == "forwarded" else 1
 
     app = CarlyPetApp(settings, start_with_chat=args.show_chat)
-    app.single_instance = instance
 
     def _on_ctl(cmd: str) -> None:
         if cmd == "show_chat":
@@ -3130,7 +3179,11 @@ def main(argv: list[str] | None = None) -> int:
     instance.on_message = _on_ctl
 
     app.pet_win.connect("destroy", lambda *_: Gtk.main_quit())
-    Gtk.main()
+    try:
+        Gtk.main()
+    finally:
+        app.worker.stop()
+        instance.close()
     return 0
 
 

@@ -24,6 +24,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var refreshRequested = false
     private var expiry: Timer?
     private var speechTimer: Timer?
+    private var progress: String?
     private var nextChatter = ProcessInfo.processInfo.systemUptime + 15
     private var chatter: Bool { !defaults.bool(forKey: "quietPet") }
     private var previews: Bool { defaults.bool(forKey: "showPreviews") }
@@ -181,6 +182,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pollTimer?.invalidate()
             pollTimer = nil
             monitor = TurnMonitor()
+            progress = nil
         } else { showPet() }
     }
 
@@ -251,6 +253,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func poll() {
         guard panel.isVisible, !inFlight else { return }
+        if let sheet = pet.sheet.replacement(in: resources) { applyArtwork(sheet) }
         inFlight = true
         let includeChat = chat?.isVisible == true
         DispatchQueue.global(qos: .utility).async { [weak self, tern] in
@@ -273,7 +276,15 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         chat?.update(sample)
         // Losing the relay must not recall an answer already on its way.
         if sample == nil && (pending != nil || expiry != nil) { return }
-        guard panel.isVisible, let change = monitor.receive(sample) else { return }
+        guard panel.isVisible else { return }
+        let line = sample?.key == .working && sample?.voicePhase == nil
+            ? (sample?.workStatus ?? "Working on it…") : nil
+        if progress != line {
+            if progress != nil { dismiss() }
+            progress = line
+            chat?.progressAbove = line != nil
+        }
+        guard let change = monitor.receive(sample) else { showProgress(); return }
         // A newer turn supersedes both an in-flight delivery and a visible notice.
         stopMotion()
         pending = nil
@@ -284,7 +295,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             resumeMotion(returning: true)
         case .working:
             pet.show(.working)
-            if chatter && sample?.voicePhase == nil { speak("Let me take a look…", seconds: 3) }
+            showProgress()
         case let .result(failed, preview):
             if chat?.isVisible == true {
                 pet.show(failed ? .error : .celebrate)
@@ -306,6 +317,11 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pending = nil
         let summary = result.failed ? "Something went wrong. Click to open \(petName)." : "Reply ready. Click to open \(petName)."
         notify(previews && !result.preview.isEmpty ? result.preview : summary, failed: result.failed)
+    }
+
+    private func showProgress() {
+        guard let progress, panel.isVisible, panel.alphaValue > 0, !bubble.isVisible else { return }
+        showBubble(progress, failed: false)
     }
 
     private func showBubble(_ text: String, failed: Bool) {
@@ -361,15 +377,17 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self.speechTimer != nil { self.dismiss() }
         }
         window.showPortrait(pet.sheet)
+        window.progressAbove = progress != nil
         window.onLayout = { [weak self] in
             guard let self else { return }
             if self.chat?.expanded == true { self.dismiss() }
             self.positionWindows()
+            self.showProgress()
         }
         window.onCapture = { [weak self] capturing in
             guard let self else { return }
             self.panel.alphaValue = (capturing || self.chat?.expanded == true) ? 0 : 1
-            if capturing { self.dismiss() }
+            if capturing { self.dismiss() } else { self.showProgress() }
         }
         window.onDismiss = { [weak self] in
             guard let self else { return }
@@ -377,7 +395,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.panel.alphaValue = 1
             self.panel.setFrameOrigin(self.chatAnchor)
             self.dismiss()
-            guard self.pet.pose != .working else { return }
+            guard self.pet.pose != .working else { self.showProgress(); return }
             self.pet.show(.idle)
             self.resumeMotion(returning: true)
         }
@@ -387,6 +405,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.place(under: panel, anchor: chatAnchor, on: screen.visibleFrame)
         }
         window.present()
+        showProgress()
         refreshChat()
     }
 
@@ -506,10 +525,14 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.runModal()
             return
         }
-        defaults.set(option.id, forKey: "petID")
+        applyArtwork(sheet)
+        if !panel.isVisible { showPet() }
+    }
+
+    private func applyArtwork(_ sheet: SpriteSheet) {
+        if defaults.string(forKey: "petID") != sheet.pet.id { defaults.set(sheet.pet.id, forKey: "petID") }
         pet.sheet = sheet
         chat?.showPortrait(sheet)
-        if !panel.isVisible { showPet() }
     }
 
     @objc private func resize(_ item: NSMenuItem) {

@@ -37,7 +37,16 @@ final class ScreenshotStrip: NSView {
         let button = NSButton(frame: NSRect(x: 0, y: 0, width: 76, height: 52))
         button.isBordered = false
         button.title = ""
-        button.image = NSImage(cgImage: image, size: .zero)
+        // The send buffer already holds the PNG. Retain only a Retina-sized preview.
+        let scale = min(1, 152 / CGFloat(image.width), 104 / CGFloat(image.height))
+        let width = max(1, Int(CGFloat(image.width) * scale))
+        let height = max(1, Int(CGFloat(image.height) * scale))
+        guard let preview = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        preview.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let thumbnail = preview.makeImage() else { return false }
+        button.image = NSImage(cgImage: thumbnail, size: .zero)
         button.imageScaling = .scaleProportionallyUpOrDown
         button.imagePosition = .imageOnly
         button.wantsLayer = true

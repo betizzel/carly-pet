@@ -21,6 +21,33 @@ struct Pet {
     let id: String
     let name: String
     let url: URL
+    var package: URL? = nil
+
+    var seatedURL: URL {
+        url.deletingLastPathComponent().appendingPathComponent(".seated").appendingPathComponent(url.lastPathComponent)
+    }
+
+    fileprivate struct Stamp: Equatable {
+        let inode: ino_t
+        let size: off_t
+        let seconds: time_t
+        let nanoseconds: Int
+
+        init?(_ file: URL) {
+            var info = stat()
+            guard stat(file.path, &info) == 0 else { return nil }
+            inode = info.st_ino
+            size = info.st_size
+            seconds = info.st_ctimespec.tv_sec
+            nanoseconds = info.st_ctimespec.tv_nsec
+        }
+    }
+
+    fileprivate var revision: [Stamp?] {
+        var files = [url, seatedURL]
+        if let package { files += [package, package.appendingPathComponent("pet.json")] }
+        return files.map(Stamp.init)
+    }
 
     static let userFolder = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/CarlyPet/Pets")
@@ -50,7 +77,7 @@ struct Pet {
                     file = entry.appendingPathComponent(match)
                 }
                 guard ["webp", "png"].contains(file.pathExtension.lowercased()) else { continue }
-                result.append(Pet(id: file.path, name: label, url: file))
+                result.append(Pet(id: file.path, name: label, url: file, package: entry.hasDirectoryPath ? entry : nil))
             }
         }
         return result
@@ -62,6 +89,20 @@ final class SpriteSheet {
     private let rows: [[NSImage]]
     private let looks: [NSImage]
     let seated: [NSImage]
+    private var watched: Pet
+    private var revision: [Pet.Stamp?]
+
+    func replacement(in resources: URL, folders: [URL] = [Pet.userFolder, Pet.customFolder]) -> SpriteSheet? {
+        guard watched.revision != revision else { return nil }
+        let current = Pet.available(in: resources, folders: folders).first {
+            $0.id == watched.id || (watched.package != nil && $0.package == watched.package)
+        }
+        // Track even an incomplete replacement, without dropping the visible frames.
+        if let current { watched = current }
+        revision = watched.revision
+        guard let current, let sheet = SpriteSheet(current), current.revision == revision else { return nil }
+        return sheet
+    }
 
     init?(_ pet: Pet) {
         guard let src = CGImageSourceCreateWithURL(pet.url as CFURL, nil),
@@ -104,8 +145,7 @@ final class SpriteSheet {
         self.looks = directions.count == 16 ? directions : []
 
         // Optional seated art is separate from the user's unchanged atlas.
-        let seat = pet.url.deletingLastPathComponent().appendingPathComponent(".seated")
-            .appendingPathComponent(pet.url.lastPathComponent)
+        let seat = pet.seatedURL
         if FileManager.default.isReadableFile(atPath: seat.path),
            let source = CGImageSourceCreateWithURL(seat as CFURL, nil),
            let strip = CGImageSourceCreateImageAtIndex(source, 0, nil),
@@ -116,6 +156,8 @@ final class SpriteSheet {
             seated = []
         }
         self.pet = pet
+        self.watched = pet
+        self.revision = pet.revision
         self.rows = rows
     }
 

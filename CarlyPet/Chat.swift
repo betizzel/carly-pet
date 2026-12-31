@@ -18,13 +18,17 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     private let openRecent = NSButton()
     private var skin = ""
     private(set) var expanded = false
+    var progressAbove = false {
+        didSet { if oldValue != progressAbove && !expanded { arrange() } }
+    }
+    private var idleTimer: Timer?
     private var screenHeight: CGFloat = 760
     var onLayout: (() -> Void)?
     private let voiceButton = NSButton()
     private let voiceQueue = DispatchQueue(label: "io.github.betizzel.carly-pet.voice", qos: .userInitiated)
     private var voicePending = false
     private var voicePhase: String?
-    private var startedHere = false
+    private let voiceSession = Tern.VoiceSession()
     private var voiceWarning: String?
     private var capturing = false
     var onCapture: ((Bool) -> Void)?
@@ -109,7 +113,11 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         scroll.documentView = dialogue
         card.addSubview(scroll)
         card.addSubview(strip)
-        strip.changed = { [weak self] in self?.arrange(); self?.updateControls() }
+        strip.changed = { [weak self] in
+            self?.arrange()
+            self?.updateControls()
+            self?.syncIdleTimer(activity: true)
+        }
         input.font = .systemFont(ofSize: 14.5)
         input.textColor = .white
         input.lineBreakMode = .byClipping
@@ -187,15 +195,16 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     @objc private func toggleExpanded() {
         expanded.toggle()
         arrange()
+        syncIdleTimer(activity: true)
         makeFirstResponder(input)
     }
 
     private func arrange() {
         let extra: CGFloat = strip.images.isEmpty ? 0 : 62
-        let h = expanded ? min(640, screenHeight - 20) : 110 + extra
+        let h = expanded ? min(640, screenHeight - 20) : (progressAbove ? 54 : 110) + extra
         setContentSize(NSSize(width: 340, height: h))
         for view in [background, scroll, nameButton, portrait, micButton] { view.isHidden = !expanded }
-        for view in [recent, recentTitle, recentDetail, openRecent, clock] { view.isHidden = expanded }
+        for view in [recent, recentTitle, recentDetail, openRecent, clock] { view.isHidden = expanded || progressAbove }
         background.frame = NSRect(x: 0, y: 0, width: 340, height: h)
         recent.frame = NSRect(x: 0, y: 0, width: 340, height: 56)
         openRecent.frame = recent.frame
@@ -215,7 +224,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         expandButton.toolTip = expanded ? "Back to quick chat" : "Expand conversation"
         portrait.frame = NSRect(x: 152, y: h - 43, width: 36, height: 38)
         status.frame = NSRect(x: 14, y: h - 86, width: 312, height: 16)
-        strip.setFrameOrigin(NSPoint(x: 6, y: expanded ? 55 : 61))
+        strip.setFrameOrigin(NSPoint(x: 6, y: expanded ? 55 : (progressAbove ? 5 : 61)))
         let bottom: CGFloat = 57 + extra
         scroll.frame = NSRect(x: 12, y: bottom, width: 316, height: max(1, h - bottom - 88))
         updateName()
@@ -260,17 +269,15 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         guard !start || (ready && !sending && !capturing) else { return }
         voiceWarning = nil
         voicePending = true
-        if start { startedHere = true }
         showStatus(start ? "Connecting voice…" : "Ending voice…")
-        voiceQueue.async { [weak self, tern] in
-            let confirmed = tern.setVoice(active: start)
+        voiceQueue.async { [weak self, tern, voiceSession] in
+            let confirmed = voiceSession.set(active: start, in: tern)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.voicePending = false
                 if !confirmed {
                     self.voiceWarning = start ? "Voice unavailable · check Tern" : "Still active · stop voice in Tern"
                 }
-                if start != confirmed { self.startedHere = false }
                 self.onSubmit?()
             }
         }
@@ -280,7 +287,6 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         guard voicePhase != phase else { return }
         voicePhase = phase
         voiceWarning = nil
-        if phase == nil { startedHere = false }
         updateVoiceIcons()
     }
 
@@ -297,11 +303,17 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
 
     func endPetVoice(completion: (() -> Void)? = nil) {
         // Serialize with Start so a quick close cannot leave a late mic running.
-        let stop = startedHere
-        startedHere = false
-        voiceQueue.async { [tern] in
-            if stop { _ = tern.setVoice(active: false) }
-            if let completion { DispatchQueue.main.async { completion() } }
+        voiceQueue.async { [tern, voiceSession] in
+            let stopped = voiceSession.endIfOwned(in: tern)
+            DispatchQueue.main.async {
+                if !stopped {
+                    let alert = NSAlert()
+                    alert.messageText = "Could not confirm voice stopped"
+                    alert.informativeText = "Check the microphone in Tern."
+                    alert.runModal()
+                }
+                completion?()
+            }
         }
     }
 
@@ -392,10 +404,41 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         }
         makeKeyAndOrderFront(nil)
         makeFirstResponder(input)
+        syncIdleTimer(activity: true)
+    }
+
+    // Polls and changing step counts are not user activity.
+    private func syncIdleTimer(activity: Bool = false) {
+        guard isVisible, !expanded, !sending, !capturing, !voicePending, voicePhase == nil else {
+            idleTimer?.invalidate()
+            idleTimer = nil
+            return
+        }
+        if let idleTimer {
+            if activity { idleTimer.fireDate = Date(timeIntervalSinceNow: 60) }
+        } else {
+            idleTimer = Timer.scheduledTimer(timeInterval: 60, target: self, selector: #selector(idleExpired),
+                                             userInfo: nil, repeats: false)
+        }
+    }
+
+    @objc private func idleExpired() {
+        idleTimer = nil
+        if attachedSheet == nil { dismiss() } else { syncIdleTimer() }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel: syncIdleTimer(activity: true)
+        default: break
+        }
+        super.sendEvent(event)
     }
 
     @objc func dismiss() {
         guard isVisible else { return }
+        idleTimer?.invalidate()
+        idleTimer = nil
         endPetVoice()
         orderOut(nil)
         displayed = nil
@@ -437,9 +480,13 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
 
     private var message: String { input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    func controlTextDidChange(_ obj: Notification) { updateControls() }
+    func controlTextDidChange(_ obj: Notification) {
+        syncIdleTimer(activity: true)
+        updateControls()
+    }
 
     private func updateControls() {
+        syncIdleTimer()
         strip.locked = sending || capturing
         attachButton.isEnabled = !strip.locked && !strip.full
         voiceButton.isEnabled = !voicePending && !strip.locked && (voicePhase != nil || ready)
@@ -459,7 +506,12 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     }
 
     func update(_ sample: Observation?) {
-        guard isVisible, !sending, !voicePending else { return }
+        guard !voicePending else { return }
+        if let sample, sample.voicePhase == nil {
+            syncVoice(nil)
+            voiceQueue.async { [voiceSession] in voiceSession.ended() }
+        }
+        guard isVisible, !sending else { return }
         guard let sample else {
             ready = false
             showStatus("Open a Tern window to connect.", warning: true)

@@ -10,6 +10,8 @@ Pick a pet, drag it to a favorite corner and click to chat. Ask about a screensh
 
 **Bring your own Tern.** The pets work offline. For chat, open a desktop Tern window with Carly configured. Carly Pet uses that conversation, account and model, not a separate AI service. Tested with Tern 1.0.7. Voice and image support depend on your Tern setup. This is an independent project, not an official Stencil app.
 
+While Carly works, a bubble above your pet shows progress, including completed steps when available. Quick chat hides after one minute without input. Click your pet to resume with your draft and images intact. Expanded chat and active voice sessions stay open.
+
 ## Show or hide your pet
 
 Press **Control + Option + P** on Mac or **Ctrl + Alt + P** on Linux/X11, even while another app has focus. This hides the pet, chat and bubbles together. Press again to bring the pet back. The shortcut does not quit Tern or stop an agent. If another app owns the shortcut, use the menu instead.
@@ -40,7 +42,7 @@ For a local build, install Xcode or the macOS command line tools, then run `sh b
 
 ## Linux
 
-Use X11 or XWayland. Native Wayland placement is experimental and needs a compositor with layer-shell support and `gtk-layer-shell`. Install Python 3.10+, GTK 3, PyGObject, Pycairo and Pillow. Make the `tern` command available on your desktop's PATH for chat. Open a Tern window with at least one block.
+Use X11 or XWayland. Native Wayland placement is experimental and needs a compositor with layer-shell support and `gtk-layer-shell`. Install Python 3.10+, GTK 3, PyGObject, Pycairo and Pillow. Make the `tern` command available on your desktop's PATH for chat and open a Tern window.
 
 ```sh
 # Debian / Ubuntu
@@ -52,6 +54,8 @@ sudo pacman -S gtk3 python-gobject python-cairo python-pillow python-xlib
 Extract **CarlyPet-Linux.tar.gz**. From the extracted `CarlyPet` folder, run `sh linux/install.sh`, then open **Carly Pet** from your applications menu. The installer is per-user; don't use sudo. To try it without installing, run `python3 linux/carly_pet.py`. To remove the installed app, use `sh linux/install.sh --uninstall` from the extracted folder.
 
 Linux starts with Pippin. Right-click to choose a different pet. Launching the app again brings it back. `python3 linux/carly_pet.py --show-chat` opens chat directly. If your compositor won't position the pet, try `python3 linux/carly_pet.py --x11` with XWayland enabled.
+
+Click the pet for quick chat. Click the recent message or the arrow to expand the conversation, then the top-left arrow to go back. Your draft and images stay with you. Press **Esc** to close or **Ctrl+O** to open the conversation in Tern. On Wayland, you can enable compositor blur for the `carly-pet-chat` layer only.
 
 ## Agent alerts (optional)
 
@@ -65,7 +69,9 @@ The plugin adds delegation guidance to Carly's context and exposes `plugins["car
 
 ## Make it yours
 
-On Mac, **Pet → Open Pets Folder** opens `~/Library/Application Support/CarlyPet/Pets`. The Mac app also looks in `~/.codex/pets`. On Linux, use `~/.local/share/carly-pet/pets` (or `$XDG_DATA_HOME/carly-pet/pets`). Add a PNG or WebP sheet, or a folder with `pet.json` (`displayName`, `spritesheetPath`) and the image. Restart the app and select the artwork from the pet menu.
+On Mac, **Pet → Open Pets Folder** opens `~/Library/Application Support/CarlyPet/Pets`. The Mac app also looks in `~/.codex/pets`. On Linux, use `~/.local/share/carly-pet/pets` (or `$XDG_DATA_HOME/carly-pet/pets`). Add a PNG or WebP sheet, or a folder with `pet.json` (`displayName`, `spritesheetPath`) and the image.
+
+Open the **Pet** menu to see new artwork without restarting. Adding a pet won’t switch your selection. Replace the selected sheet and the pet and chat portrait refresh automatically within a few seconds. If the sheet is removed or unreadable, the last working artwork stays on screen until you restore it or choose another pet.
 
 Sheets have eight columns of 96 × 104 or 192 × 208 cells. The six built-in rows are idle, run right, run left, celebrate, error and working. In 9-, 11- or 17-row sheets the same poses use rows 1, 2, 3, 5, 6 and 8. See [art.py](art.py) for the original pets; regenerating them requires Pillow. Use artwork you have permission to share.
 
@@ -73,7 +79,8 @@ Sheets have eight columns of 96 × 104 or 192 × 208 cells. The six built-in row
 
 - No analytics, bundled account, memory profile, API keys or background sync. Names and preferences stay local. A nickname changes the pet's label, not the model's identity.
 - The app reads local Tern state, including recent conversation text, to display messages and react to replies. It uses the same chat as Tern. A draft in Tern can block sending from the pet.
-- Messages and chosen attachments go to Tern when you send them. Voice uses Tern's microphone controls. Your Tern configuration and provider determine where that data goes, what it costs and what is retained.
+- Messages and chosen attachments go to Tern when you send them. Your Tern configuration and provider determine where that data goes, what it costs and what is retained.
+- Closing pet chat or quitting asks Tern to stop voice if you started it from the pet. If Tern disconnects, check its microphone indicator and stop voice there. Hiding the pet does not stop a voice session you started in Tern.
 - Desktop reply previews start **off**. If enabled, they can show private text on screen. A watched agent's final message can be copied into Carly's conversation. Only delegate work you want there.
 
 [MIT](LICENSE) · Includes the three original pets. Third-party apps and user-added artwork belong to their respective owners.
