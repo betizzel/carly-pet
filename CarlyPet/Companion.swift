@@ -32,7 +32,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var petName: String { defaults.string(forKey: "petName") ?? "Carly" }
 
     private func updateName() {
-        pet.toolTip = "Click to ask \(petName) · Drag to move · Right-click for options"
+        pet.toolTip = "Click to ask \(petName) · Rub head to pat · Drag to move · Right-click for options"
         status.button?.toolTip = petName
     }
     private var scale: CGFloat {
@@ -90,6 +90,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pet.onDrop = { [weak self] in self?.setHome() }
         updateName()
         panel.contentView = pet
+        panel.acceptsMouseMovedEvents = true
         panel.setContentSize(NSSize(width: 96 * scale, height: 104 * scale))
         bubble.ignoresMouseEvents = true
         bubble.hasShadow = true
@@ -228,7 +229,10 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func tick() {
-        guard NSEvent.pressedMouseButtons == 0 else { scheduleMotion(after: 0.15); return }
+        if NSEvent.pressedMouseButtons != 0 || (pending == nil && pet.beingPetted) {
+            scheduleMotion(after: 0.15)
+            return
+        }
         let step = motion.advance(at: ProcessInfo.processInfo.systemUptime, frame: panel.frame,
                                   home: home, screen: homeScreen, cursor: pointer)
         apply(step)

@@ -1945,6 +1945,9 @@ def setup_layer_shell_for_window(win: Gtk.Window, keyboard: bool, top_layer: boo
         return False
 
 
+PET_HINT = "Click to chat · Rub head to pat · Drag to move · Right-click for options"
+
+
 class PetWindow(Gtk.Window):
     def __init__(self, app: "CarlyPetApp", sheet: SpriteSheet) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -1959,7 +1962,7 @@ class PetWindow(Gtk.Window):
         self.set_can_focus(False)
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         self.set_has_tooltip(True)
-        self.set_tooltip_text("Click to chat · Drag to move · Right-click for options")
+        self.set_tooltip_text(PET_HINT)
         self.stick()
         self.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK
@@ -1967,6 +1970,7 @@ class PetWindow(Gtk.Window):
             | Gdk.EventMask.POINTER_MOTION_MASK
             | Gdk.EventMask.BUTTON1_MOTION_MASK
             | Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
         )
         screen = self.get_screen() or Gdk.Screen.get_default()
         if screen is not None:
@@ -1989,6 +1993,12 @@ class PetWindow(Gtk.Window):
         self.direction: str | None = None  # Drag facing override ("left" | "right")
         self.frame_index = 0
         self._anim_id: int | None = None
+        self._stroke_x: float | None = None
+        self._stroke_high = 0.0
+        self._stroke_direction = 0
+        self._last_stroke = 0.0
+        self._heart_id: int | None = None
+        self._heart_start = 0.0
 
         self._press_root = (0.0, 0.0)
         self._press_win = (0, 0)
@@ -2106,14 +2116,64 @@ class PetWindow(Gtk.Window):
         return max(16, round(secs * 1000))
 
     def _restart_anim_timer(self) -> None:
-        self.stop_animations()
+        self._stop_frame_timer()
         if self.get_visible():
             self._anim_id = GLib.timeout_add(self._frame_interval_ms(), self._advance_frame)
 
-    def stop_animations(self) -> None:
+    def _stop_frame_timer(self) -> None:
         if self._anim_id is not None:
             GLib.source_remove(self._anim_id)
             self._anim_id = None
+
+    def stop_animations(self) -> None:
+        self._stop_frame_timer()
+        self._end_pat()
+
+    PAT_DURATION = 0.9
+
+    def being_petted(self, now: float) -> bool:
+        return self._heart_id is not None or (
+            self._stroke_x is not None and now - self._last_stroke < 0.5
+        )
+
+    def _stroke(self, x: float, y: float) -> None:
+        if self._heart_id is not None or not (0.16 <= x <= 0.84 and 0 <= y <= 0.45):
+            self._stroke_x = None
+            return
+        now = time.monotonic()
+        if self._stroke_x is None or now - self._last_stroke >= 0.5:
+            self._stroke_direction = 0
+            self._stroke_x = x
+            self._stroke_high = x
+        self._last_stroke = now
+        dx = x - self._stroke_x
+        if not self._stroke_direction:
+            # The pointer may start in the middle of the first sweep.
+            self._stroke_x = min(self._stroke_x, x)
+            self._stroke_high = max(self._stroke_high, x)
+            if self._stroke_high - self._stroke_x >= 0.12:
+                self._stroke_direction = 1 if x == self._stroke_high else -1
+                self._stroke_x = x
+        elif dx * self._stroke_direction > 0:
+            self._stroke_x = x
+        elif dx * self._stroke_direction <= -0.12:
+            self._stroke_x = None
+            self._heart_start = now
+            self._heart_id = GLib.timeout_add(33, self._animate_pat)
+            self.queue_draw()
+
+    def _animate_pat(self) -> bool:
+        if time.monotonic() - self._heart_start >= self.PAT_DURATION:
+            self._heart_id = None
+        self.queue_draw()
+        return self._heart_id is not None
+
+    def _end_pat(self) -> None:
+        self._stroke_x = None
+        if self._heart_id is not None:
+            GLib.source_remove(self._heart_id)
+            self._heart_id = None
+            self.queue_draw()
 
     def _advance_frame(self) -> bool:
         self._anim_id = None
@@ -2148,12 +2208,33 @@ class PetWindow(Gtk.Window):
             frames = self._frames()
             surf = frames[self.frame_index % len(frames)]
         cr.save()
-        cr.scale(self.width / 96.0, self.height / 104.0)
+        dip = 0.0
+        if self._heart_id is not None:
+            t = min(1.0, (time.monotonic() - self._heart_start) / self.PAT_DURATION)
+            dip = self.height * 0.055 * math.sin(min(1.0, t * 4) * math.pi)
+            cr.translate(0, dip)
+        cr.scale(self.width / 96.0, (self.height - dip) / 104.0)
         cr.set_source_surface(surf, 0, 0)
         cr.get_source().set_filter(cairo.FILTER_NEAREST)
         cr.paint()
         cr.restore()
+        if self._heart_id is not None:
+            self._draw_heart(cr, t)
         return True
+
+    def _draw_heart(self, cr: cairo.Context, t: float) -> None:
+        pixel = max(2, round(self.width / 48))
+        x = round(self.width * 0.83 - 3.5 * pixel)
+        bottom = round(self.height * (0.26 - 0.10 * t))
+        alpha = min(1.0, (1 - t) * 4)
+        cr.set_source_rgba(1, 0.28, 0.48, alpha)
+        for col, row, width in ((1, 5, 2), (4, 5, 2), (0, 4, 7), (0, 3, 7),
+                                (1, 2, 5), (2, 1, 3), (3, 0, 1)):
+            cr.rectangle(x + col * pixel, bottom - (row + 1) * pixel, width * pixel, pixel)
+        cr.fill()
+        cr.set_source_rgba(1, 1, 1, alpha)
+        cr.rectangle(x + pixel, bottom - 5 * pixel, pixel, pixel)
+        cr.fill()
 
     # -- pointer interaction -------------------------------------------------
 
@@ -2171,6 +2252,7 @@ class PetWindow(Gtk.Window):
         return False
 
     def _on_leave(self, _widget: Gtk.Widget, _event: Gdk.EventCrossing) -> bool:
+        self._stroke_x = None
         if not self._dragging:
             self._set_cursor("")
         return False
@@ -2178,6 +2260,7 @@ class PetWindow(Gtk.Window):
     def _on_button_press(self, _widget: Gtk.Widget, event: Gdk.EventButton) -> bool:
         if event.type != Gdk.EventType.BUTTON_PRESS:
             return False
+        self._end_pat()
         if event.button == 1:
             self._button_down = True
             self._dragging = False
@@ -2194,6 +2277,12 @@ class PetWindow(Gtk.Window):
 
     def _on_motion(self, _widget: Gtk.Widget, event: Gdk.EventMotion) -> bool:
         if not self._button_down or not (event.state & Gdk.ModifierType.BUTTON1_MASK):
+            if self._button_down or event.state & (
+                Gdk.ModifierType.BUTTON1_MASK | Gdk.ModifierType.BUTTON2_MASK | Gdk.ModifierType.BUTTON3_MASK
+            ):
+                self._stroke_x = None
+            else:
+                self._stroke(event.x / self.width, event.y / self.height)
             self._set_cursor("pointer")
             return False
         if not self.layer_active:
@@ -2648,7 +2737,7 @@ class CarlyPetApp:
             default_names = {p.name for p in self.pets}
             self.settings["pet_name"] = "" if value == self.sheet.pet.name and value in default_names else value
             self.chat.set_identity(self.pet_name)
-            self.pet_win.set_tooltip_text(f"{self.pet_name} · Click to chat · Drag to move · Right-click for options")
+            self.pet_win.set_tooltip_text(f"{self.pet_name} · {PET_HINT}")
             self._save_soon()
 
     # -- geometry helpers ----------------------------------------------------
@@ -2827,6 +2916,9 @@ class CarlyPetApp:
         if self.motion_paused():
             return False
         now = time.monotonic()
+        if self.pending_result is None and self.pet_win.being_petted(now):
+            self._motion_id = GLib.timeout_add(150, self._motion_tick)
+            return False
         starting_reply = self.pending_result is not None and self.motion.state == "stopped"
         if self.pending_result is None or starting_reply:
             self._sample_pointer(now)

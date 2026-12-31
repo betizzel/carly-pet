@@ -11,6 +11,18 @@ final class PetView: NSView {
     private(set) var index = 0
     private var timer: Timer?
     private var motion: MotionCue = .rest
+    private var strokeX: CGFloat?
+    private var strokeHigh: CGFloat = 0
+    private var strokeDirection: CGFloat = 0
+    private var lastStroke: TimeInterval = 0
+    private var heartTimer: Timer?
+    private var heartStart: TimeInterval = 0
+    private static let patDuration = 0.9
+
+    var beingPetted: Bool {
+        heartTimer != nil || (strokeX != nil && ProcessInfo.processInfo.systemUptime - lastStroke < 0.5)
+    }
+
     private var current: Pose {
         if let direction { return direction }
         guard pose == .idle else { return pose }
@@ -35,6 +47,8 @@ final class PetView: NSView {
     init(sheet: SpriteSheet) {
         self.sheet = sheet
         super.init(frame: NSRect(x: 0, y: 0, width: 96, height: 104))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseMoved,
+                                                              .mouseEnteredAndExited], owner: self, userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError("PetView is created programmatically") }
 
@@ -62,7 +76,59 @@ final class PetView: NSView {
         timer = next
     }
 
-    func stop() { timer?.invalidate(); timer = nil }
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        endPat()
+    }
+
+    private func endPat() {
+        strokeX = nil
+        heartTimer?.invalidate()
+        heartTimer = nil
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) { strokeX = nil }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let x = point.x / bounds.width
+        guard NSEvent.pressedMouseButtons == 0, (0.16...0.84).contains(x),
+              point.y >= bounds.height * 0.55 else { strokeX = nil; return }
+        guard heartTimer == nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { lastStroke = now }
+        guard let start = strokeX, now - lastStroke < 0.5 else {
+            strokeX = x
+            strokeHigh = x
+            strokeDirection = 0
+            return
+        }
+        // Measure the return stroke from the turning point, not the last event.
+        let dx = x - start
+        if strokeDirection == 0 {
+            // The pointer may start in the middle of the first sweep.
+            let low = min(start, x)
+            strokeHigh = max(strokeHigh, x)
+            guard strokeHigh - low >= 0.12 else { strokeX = low; return }
+            strokeDirection = x == strokeHigh ? 1 : -1
+            strokeX = x
+        } else if dx * strokeDirection > 0 {
+            strokeX = x
+        } else if dx * strokeDirection <= -0.12 {
+            strokeX = nil
+            heartStart = now
+            heartTimer = Timer.scheduledTimer(timeInterval: 1.0 / 30, target: self,
+                                               selector: #selector(animatePat), userInfo: nil, repeats: true)
+            needsDisplay = true
+        }
+    }
+
+    @objc private func animatePat() {
+        if ProcessInfo.processInfo.systemUptime - heartStart >= Self.patDuration { endPat() }
+        else { needsDisplay = true }
+    }
 
     @objc private func advance() {
         index = (index + 1) % frames.count
@@ -77,17 +143,39 @@ final class PetView: NSView {
         NSColor.clear.setFill()
         bounds.fill(using: .copy)
         NSGraphicsContext.current?.imageInterpolation = .none
+        let image: NSImage
         if current == .idle, case .look(let angle) = motion, let look = sheet.look(angle) {
-            look.draw(in: bounds)
+            image = look
         } else {
-            frames[index].draw(in: bounds)
+            image = frames[index]
         }
+        guard heartTimer != nil else { image.draw(in: bounds); return }
+        // A little nod, independent of the pose, animation frames and reply state.
+        let t = min(1, (ProcessInfo.processInfo.systemUptime - heartStart) / Self.patDuration)
+        var rect = bounds
+        rect.size.height *= 1 - 0.055 * sin(min(1, t * 4) * .pi)
+        image.draw(in: rect)
+        let pixel = max(2, (bounds.width / 48).rounded())
+        let x = (bounds.width * 0.83 - 3.5 * pixel).rounded()
+        let y = (bounds.height * (0.74 + 0.10 * t)).rounded()
+        let alpha = min(1, (1 - t) * 4)
+        func row(_ col: CGFloat, _ line: CGFloat, _ width: CGFloat) {
+            NSRect(x: x + col * pixel, y: y + line * pixel, width: width * pixel, height: pixel).fill()
+        }
+        NSColor(srgbRed: 1, green: 0.28, blue: 0.48, alpha: alpha).setFill()
+        row(1, 5, 2); row(4, 5, 2)
+        row(0, 4, 7); row(0, 3, 7); row(1, 2, 5); row(2, 1, 3); row(3, 0, 1)
+        NSColor.white.withAlphaComponent(alpha).setFill()
+        row(1, 4, 1)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 
-    override func mouseDown(with event: NSEvent) { anchor = event.locationInWindow }
+    override func mouseDown(with event: NSEvent) {
+        endPat()
+        anchor = event.locationInWindow
+    }
 
     override func mouseDragged(with event: NSEvent) {
         guard let window else { return }

@@ -14,6 +14,8 @@ While Carly works, a bubble above your pet shows progress, including completed s
 
 **Wander & rest** keeps walks near your chosen side of the screen, leaving the middle third clear unless you drag your pet there. Your pet leaves space around the pointer and pauses if you move into its path. This protects likely typing areas without reading what you type or tracking the text caret. Pointer tracking works on Mac, X11 and Hyprland; other Wayland desktops may only report the pointer over the pet.
 
+**Head pats:** On macOS and Linux, move the pointer back and forth across your pet’s head without clicking. Your pet dips and a little pixel heart floats up. Pats stay on your device and don’t send a message.
+
 ## Show or hide your pet
 
 Press **Control + Option + P** on Mac or **Ctrl + Alt + P** on Linux/X11, even while another app has focus. This hides the pet, chat and bubbles together. Press again to bring the pet back. The shortcut does not quit Tern or stop an agent. If another app owns the shortcut, use the menu instead.
