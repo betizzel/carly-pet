@@ -1,0 +1,8 @@
+schema = 1
+id = "carly-block"
+name = "Carly Pet · Chat block"
+version = "1.0.0"
+min_tern_version = "1.0.8"
+description = "A pet portrait, image paste shortcut and phone controls for Tern’s Carly block."
+window = "window.luau"
+styles = ["block.css"]

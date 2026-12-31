@@ -57,6 +57,15 @@ Linux starts with Pippin. Right-click to choose a different pet. Launching the a
 
 Click the pet for quick chat. Click the recent message or the arrow to expand the conversation, then the top-left arrow to go back. Your draft and images stay with you. Press **Esc** to close or **Ctrl+O** to open the conversation in Tern. On Wayland, you can enable compositor blur for the `carly-pet-chat` layer only.
 
+## Carly block in Tern (optional)
+
+With Tern 1.0.8, run `tern plugin install ./tern-block` from this repository, then choose **New Carly block** in Tern. To use your own portrait, replace `portrait.png` in a local copy of the plugin with a square PNG before installing. This picture is independent of the desktop pet.
+
+- Copy a screenshot or image file, click the message field and press **⌘V** on Mac or **Ctrl+Shift+V** on Linux. You can also choose **Paste image into Carly** in the command palette. Tern’s normal paste rules apply, including for text. Review the attachment, add a caption if you like, then press Enter.
+- With an empty draft, click the green phone to call and the red phone to hang up. Voice requires a local desktop Carly with microphone access. Hold Space for Tern’s normal dictation.
+
+Run `tern plugin remove carly-block` to restore the stock block. This plugin is separate from agent alerts.
+
 ## Agent alerts (optional)
 
 Normal chat doesn't need a plugin. To get a message when a delegated agent finishes, right-click the Mac pet and choose **Install agent alerts**. On either platform you can also run `tern plugin install ./plugin` from this repository or the extracted Linux folder.

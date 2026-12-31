@@ -1,0 +1,70 @@
+/* Keep Tern's composer, attachment tokens and voice handlers intact. */
+.tn-cy-block .cb-who .cb-avatar {
+    width: 48px;
+    height: 48px;
+    background: #dfd9ff url(portrait.png) center / cover no-repeat;
+    box-shadow: 0 0 0 2px var(--bg-3), 0 0 0 3px var(--accent-border), 0 3px 9px rgb(0 0 0 / 16%);
+}
+
+.tn-cy-block .cb-avatar .cy-blob,
+.tn-cy-block .cb-sub {
+    display: none;
+}
+
+.tn-cy-block .cb-who .cb-avatar.working {
+    box-shadow: 0 0 0 2px var(--bg-3), 0 0 0 4px var(--accent), 0 0 15px var(--accent-ring);
+}
+
+.tn-cy-block .cb-who .cb-tag {
+    padding-top: 12px;
+    gap: 2px;
+}
+
+.tn-cy-block .cb-tag::after {
+    padding-left: 17px;
+    background: url(image.svg) left center / 13px 13px no-repeat;
+    color: var(--t2);
+    font-size: 11px;
+    line-height: 15px;
+}
+
+/* Tern hides the idle mic for hosted assistants, drafts and busy turns.
+   Only keep it visible beside Send if there's a live call to end. */
+.tn-cy-block .cb-field .cb-btn.cb-mic[aria-pressed='true'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 62px;
+    background: #c5374c;
+}
+
+.tn-cy-block .cb-field .cb-btn.cb-mic[aria-pressed='true']::before {
+    background: #c5374c;
+}
+
+.tn-cy-block .cb-mic[aria-pressed='false']:not([data-dictation]) {
+    background: #197954;
+    color: white;
+}
+
+.tn-cy-block .cb-mic[aria-pressed='false']:not([data-dictation]):hover {
+    background: #116541;
+}
+
+.tn-cy-block .cb-mic[aria-pressed='false']:not([data-dictation]) .cb-wave {
+    display: none;
+}
+
+.tn-cy-block .cb-mic:not([data-dictation])::after {
+    content: '';
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    mask-image: url(phone.svg);
+    mask-size: contain;
+}
+
+.tn-cy-block .cb-mic[aria-pressed='true']::after {
+    transform: rotate(135deg);
+}
