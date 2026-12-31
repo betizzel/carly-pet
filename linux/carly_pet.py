@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -623,8 +624,37 @@ class CursorFollower:
 class PetMotion:
     """Wander/stay/follow state machine matching the desktop companion behavior."""
 
+    MARGIN = 112
+    LINE_MARGIN = 64
+
+    def should_yield(self, frame: Rect, pointer: tuple[float, float], home: tuple[float, float],
+                     screen: Rect) -> bool:
+        return (self.state == "rise" and not frame.contains(*pointer)
+                and frame.inset(-self.MARGIN, -self.LINE_MARGIN).contains(*pointer)
+                and self._walk_bounds(frame, home, screen, pointer) is not None)
+
+    def _walk_bounds(self, frame: Rect, home: tuple[float, float], screen: Rect,
+                     pointer: tuple[float, float]) -> tuple[float, float] | None:
+        # Leave the middle third for work, but honor a manually placed home.
+        radius = min(320.0, screen.w * 0.24)
+        left = max(screen.x, home[0] - radius)
+        right = min(screen.right - frame.w, home[0] + radius)
+        if home[0] + frame.w / 2 < screen.mid_x:
+            right = min(right, max(home[0], screen.x + screen.w / 3 - frame.w))
+        else:
+            left = max(left, min(home[0], screen.right - screen.w / 3))
+        px, py = pointer
+        if abs(py - frame.mid_y) < frame.h / 2 + self.LINE_MARGIN:
+            if px < frame.mid_x:
+                left = max(left, px + self.MARGIN)
+            else:
+                right = min(right, px - frame.w - self.MARGIN)
+        if left > right or max(frame.x - left, right - frame.x) < 48:
+            return None
+        return left, right
+
     def __init__(self) -> None:
-        self.state = "stopped"  # stopped | walk | sit | rise | curiosity | follow | travel
+        self.state = "stopped"
         self.trip: dict[str, Any] | None = None
         self.next_curiosity: float | None = None
         self.follower = CursorFollower()
@@ -668,9 +698,10 @@ class PetMotion:
         screen: Rect,
     ) -> MotionStep:
         w, h = size
-        gap = w / 2 + 52
+        gap = w / 2 + self.MARGIN
         center = (pos[0] + w / 2, pos[1] + h / 2)
-        if screen.contains(pos[0], pos[1]) and math.hypot(center[0] - pointer[0], center[1] - pointer[1]) <= gap + 10:
+        if (screen.contains(*center) and abs(center[0] - pointer[0]) >= gap
+                and math.hypot(center[0] - pointer[0], center[1] - pointer[1]) <= gap + 10):
             self.state = "stopped"
             return MotionStep(arrived=True)
         can_left = pointer[0] - gap - w / 2 >= screen.x
@@ -700,11 +731,12 @@ class PetMotion:
             return MotionStep(cue=cue, origin=origin, delay=1 / 60 if self.follower.running else 0.1)
         if self.state == "walk":
             screen = screen_fn()
-            radius = min(480.0, screen.w * 0.36)
-            left = max(screen.x, home[0] - radius)
-            right = min(screen.right - size[0], home[0] + radius)
-            go_left = pos[0] - left > 125 and (right - pos[0] < 125 or random.random() < 0.5)
-            stride = random.uniform(140, 320)
+            bounds = self._walk_bounds(Rect(*pos, *size), home, screen, cursor_fn()[0])
+            if bounds is None:
+                return self._finish("stroll", pos)
+            left, right = bounds
+            go_left = pos[0] - left >= 48 and (right - pos[0] < 48 or random.random() < 0.5)
+            stride = random.uniform(100, 240)
             target_x = max(left, pos[0] - stride) if go_left else min(right, pos[0] + stride)
             return self._travel("stroll", pos, (target_x, home[1]), size, screen, now)
         if self.state == "sit":
@@ -726,15 +758,26 @@ class PetMotion:
         if self.state == "travel" and self.trip is not None:
             trip = self.trip
             elapsed = trip["elapsed"] + min(0.08, max(0.0, now - trip["last_tick"]))
-            trip["elapsed"] = elapsed
             trip["last_tick"] = now
-            if elapsed >= trip["duration"]:
-                return self._finish(trip["purpose"], trip["to"])
-            t = max(0.0, min(1.0, elapsed / trip["duration"]))
+            t = min(1.0, elapsed / trip["duration"])
             progress = t * t * (3 - 2 * t)
             fx, fy = trip["from"]
             tx, ty = trip["to"]
             point = (fx + (tx - fx) * progress, fy + (ty - fy) * progress)
+            if trip["purpose"] != "reply":
+                (px, py), _ = cursor_fn()
+                dx, dy = px - pos[0] - size[0] / 2, py - pos[1] - size[1] / 2
+                sx, sy = point[0] - pos[0], point[1] - pos[1]
+                if (abs(dx - sx) < size[0] / 2 + self.MARGIN
+                        and abs(dy - sy) < size[1] / 2 + self.LINE_MARGIN and dx * sx + dy * sy > 0):
+                    # Freeze a blocked return at the same step until it clears.
+                    if trip["purpose"] == "stroll":
+                        self.state = "walk"
+                        self.trip = None
+                    return MotionStep(delay=1.5)
+            if t == 1:
+                return self._finish(trip["purpose"], trip["to"])
+            trip["elapsed"] = elapsed
             cue = (CUE_WALK_LEFT if tx < fx else CUE_WALK_RIGHT) if trip["purpose"] == "stroll" else (CUE_RUN_LEFT if tx < fx else CUE_RUN_RIGHT)
             return MotionStep(cue=cue, origin=point, delay=1 / 30 if trip["purpose"] == "stroll" else 1 / 60)
         return MotionStep()
@@ -2419,12 +2462,32 @@ class TurnMonitor:
 # Main application controller
 # ---------------------------------------------------------------------------
 
+def hypr_pointer(path: str) -> tuple[float, float]:
+    # Wayland's GDK position is surface-local and goes stale outside our
+    # windows. Ask Hyprland for just the logical coordinates, off the UI thread.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(0.05)
+        client.connect(path)
+        client.sendall(b"j/cursorpos")
+        with client.makefile("rb") as stream:
+            point = json.loads(stream.read(256))
+    return float(point["x"]), float(point["y"])
+
+
 class CarlyPetApp:
     def __init__(self, settings: Settings, artwork_dir: Path | None = None,
                  start_with_chat: bool = False) -> None:
         self.settings = settings
         self.artwork_dir = artwork_dir
         self.is_x11 = "x11" in type(Gdk.Display.get_default()).__name__.lower()
+        instance = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        self._hypr_socket = (f"{runtime}/hypr/{instance}/.socket.sock"
+                             if instance and runtime and not self.is_x11 else None)
+        self._pointer_pool = ThreadPoolExecutor(max_workers=1) if self._hypr_socket else None
+        self._pointer: tuple[float, float] | None = None
+        self._pointer_due = 0.0
+        self._pointer_expires = 0.0
         self.shutting_down = False
 
         # GTK CSS scoped to Carly Pet windows and menus.
@@ -2620,7 +2683,29 @@ class CarlyPetApp:
         y1 = max(r.bottom for r in rects)
         return Rect(x0, y0, x1 - x0, y1 - y0)
 
+    def _sample_pointer(self, now: float) -> None:
+        path = self._hypr_socket
+        if not path or self._pointer_pool is None or now < self._pointer_due:
+            return
+        self._pointer_due = math.inf  # One outstanding read, independent of the Tern worker.
+
+        def sample() -> None:
+            try:
+                point = hypr_pointer(path)
+            except (OSError, ValueError, KeyError, TypeError):
+                point = None
+            GLib.idle_add(self._pointer_sampled, point, time.monotonic())
+
+        self._pointer_pool.submit(sample)
+
+    def _pointer_sampled(self, point: tuple[float, float] | None, when: float) -> None:
+        self._pointer = point
+        self._pointer_expires = when + 0.3
+        self._pointer_due = when + (0.08 if point is not None else 2.0)
+
     def pointer_info(self) -> tuple[tuple[float, float], Rect]:
+        if self._pointer is not None and time.monotonic() < self._pointer_expires:
+            return self._pointer, self.workarea_for_point(*self._pointer)
         display = Gdk.Display.get_default()
         seat = display.get_default_seat() if display is not None else None
         dev = seat.get_pointer() if seat is not None else None
@@ -2720,7 +2805,7 @@ class CarlyPetApp:
             self.deliver_here()
             return
         now = time.monotonic()
-        wa = self.workarea_for_point(self.pet_win.rect().mid_x, self.pet_win.rect().mid_y)
+        wa = self.workarea_for_point(self.home[0] + self.pet_win.width / 2, self.home[1] + self.pet_win.height / 2)
         step = self.motion.resume(self.settings["movement"], now,
                                   (self.pet_win.pos_x, self.pet_win.pos_y),
                                   (self.pet_win.width, self.pet_win.height),
@@ -2742,12 +2827,27 @@ class CarlyPetApp:
         if self.motion_paused():
             return False
         now = time.monotonic()
+        starting_reply = self.pending_result is not None and self.motion.state == "stopped"
+        if self.pending_result is None or starting_reply:
+            self._sample_pointer(now)
+            if self._pointer_due == math.inf and now >= self._pointer_expires:
+                self._motion_id = GLib.timeout_add(32, self._motion_tick)
+                return False
         home = self.home
         pos = (self.pet_win.pos_x, self.pet_win.pos_y)
         size = (self.pet_win.width, self.pet_win.height)
+        if starting_reply:
+            # Take a single fresh snapshot, never the stale Wayland surface
+            # coordinates if the compositor couldn't answer this time.
+            if self._hypr_socket and self._pointer is None:
+                self.deliver_here()
+                return False
+            pointer, wa = self.pointer_info()
+            self._apply_motion_step(self.motion.deliver(now, pos, size, pointer, wa))
+            return False
         step = self.motion.advance(
             now, pos, size, home,
-            lambda: self.workarea_for_point(pos[0] + size[0] / 2, pos[1] + size[1] / 2),
+            lambda: self.workarea_for_point(home[0] + size[0] / 2, home[1] + size[1] / 2),
             self.pointer_info,
         )
         self._apply_motion_step(step)
@@ -2807,6 +2907,8 @@ class CarlyPetApp:
             self._poll_id = GLib.timeout_add(250, self._poll_tick)
             return False
         self._refresh_artwork()
+        if self.settings["movement"] != "stay" and not self.chat.get_visible():
+            self._sample_pointer(time.monotonic())
         self.poll_in_flight = True
         self.worker.submit(lambda t: t.observe(), self._on_observed)
         return False
@@ -2827,6 +2929,12 @@ class CarlyPetApp:
             if event is not None:
                 self._handle_turn_event(event)
         self.show_progress()
+        if self.motion.state == "rise" and not self.motion_paused():
+            frame = self.pet_win.rect()
+            if self.motion.should_yield(frame, self.pointer_info()[0], self.home,
+                                        self.workarea_for_point(frame.mid_x, frame.mid_y)):
+                self._cancel_motion_tick()
+                self._motion_tick()
 
         next_ms = 3000 if (ok and carly is None) else (950 if (self.current_working or self.chat.get_visible()) else 1700)
         if not ok:
@@ -2854,13 +2962,8 @@ class CarlyPetApp:
             if self.settings["movement"] == "stay":
                 self.deliver_here()
                 return
-            now = time.monotonic()
-            pointer, wa = self.pointer_info()
-            pos = (self.pet_win.pos_x, self.pet_win.pos_y)
-            size = (self.pet_win.width, self.pet_win.height)
-            step = self.motion.deliver(now, pos, size, pointer, wa)
             self.pet_win.set_pose("idle")
-            self._apply_motion_step(step)
+            self._motion_tick()
 
     def deliver_here(self) -> None:
         result = self.pending_result
@@ -3078,6 +3181,8 @@ class CarlyPetApp:
             if sid is not None:
                 GLib.source_remove(sid)
                 setattr(self, attr, None)
+        if self._pointer_pool is not None:
+            self._pointer_pool.shutdown(wait=False, cancel_futures=True)
         if self.shortcut:
             self.shortcut.close()
         self.settings.save()

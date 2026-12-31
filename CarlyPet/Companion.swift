@@ -253,6 +253,11 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func poll() {
         guard panel.isVisible, !inFlight else { return }
+        if motionTimer != nil, NSEvent.pressedMouseButtons == 0,
+           motion.shouldYield(frame: panel.frame, pointer: NSEvent.mouseLocation, home: home, screen: homeScreen) {
+            if speechTimer != nil { dismiss() }
+            tick()
+        }
         if let sheet = pet.sheet.replacement(in: resources) { applyArtwork(sheet) }
         inFlight = true
         let includeChat = chat?.isVisible == true

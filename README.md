@@ -12,6 +12,8 @@ Pick a pet, drag it to a favorite corner and click to chat. Ask about a screensh
 
 While Carly works, a bubble above your pet shows progress, including completed steps when available. Quick chat hides after one minute without input. Click your pet to resume with your draft and images intact. Expanded chat and active voice sessions stay open.
 
+**Wander & rest** keeps walks near your chosen side of the screen, leaving the middle third clear unless you drag your pet there. Your pet leaves space around the pointer and pauses if you move into its path. This protects likely typing areas without reading what you type or tracking the text caret. Pointer tracking works on Mac, X11 and Hyprland; other Wayland desktops may only report the pointer over the pet.
+
 ## Show or hide your pet
 
 Press **Control + Option + P** on Mac or **Ctrl + Alt + P** on Linux/X11, even while another app has focus. This hides the pet, chat and bubbles together. Press again to bring the pet back. The shortcut does not quit Tern or stop an agent. If another app owns the shortcut, use the menu instead.
@@ -59,7 +61,7 @@ Click the pet for quick chat. Click the recent message or the arrow to expand th
 
 ## Carly block in Tern (optional)
 
-With Tern 1.0.8, run `tern plugin install ./tern-block` from this repository, then choose **New Carly block** in Tern. The header shows Pippin by default. To customize it before installing, replace `portrait.png` with a square PNG and change `content: "Pippin"` in `block.css` to your pet’s name. The block’s portrait and name are independent of the desktop pet.
+With Tern 1.0.8, run `tern plugin install ./tern-block` from this repository, then choose **New Carly block** in Tern. The header and empty message field use Pippin by default. To customize them before installing, replace `portrait.png` with a square PNG and change `--pet-name: "Pippin"` in `block.css` to your pet’s name. The block’s portrait and name are independent of the desktop pet.
 
 - Copy a screenshot or image file, click the message field and press **⌘V** on Mac or **Ctrl+Shift+V** on Linux. You can also choose **Paste image into Carly** in the command palette. Tern’s normal paste rules apply, including for text. Review the attachment, add a caption if you like, then press Enter.
 - With an empty draft, click the green phone to call and the red phone to hang up. Voice requires a local desktop Carly with microphone access. Hold Space for Tern’s normal dictation.

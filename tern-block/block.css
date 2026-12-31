@@ -1,4 +1,8 @@
 /* Keep Tern's composer, attachment tokens and voice handlers intact. */
+.tn-cy-block {
+    --pet-name: "Pippin";
+}
+
 .tn-cy-block .cb-who .cb-avatar {
     width: 48px;
     height: 48px;
@@ -22,7 +26,7 @@
 }
 
 .tn-cy-block .cb-tag::before {
-    content: "Pippin";
+    content: var(--pet-name);
     font-size: 13px;
     line-height: 16px;
     font-weight: 550;
@@ -34,6 +38,28 @@
     color: var(--t2);
     font-size: 11px;
     line-height: 15px;
+}
+
+/* Tern has no :placeholder-shown. The send button follows the draft,
+   including images. Dictation can temporarily hide Send over a draft. */
+.tn-cy-block .cb-field .cb-input::placeholder {
+    color: transparent;
+}
+
+.tn-cy-block .cb-editor {
+    position: relative;
+}
+
+.tn-cy-block .cb-field:has(> .cb-send[hidden]):not(:has(> .cb-mic[data-dictation])) .cb-editor::before {
+    content: "Message " var(--pet-name);
+    position: absolute;
+    inset: 0;
+    color: var(--t3);
+    line-height: 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
 }
 
 /* Tern hides the idle mic for hosted assistants, drafts and busy turns.
