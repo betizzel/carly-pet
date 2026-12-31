@@ -59,7 +59,7 @@ Click the pet for quick chat. Click the recent message or the arrow to expand th
 
 ## Carly block in Tern (optional)
 
-With Tern 1.0.8, run `tern plugin install ./tern-block` from this repository, then choose **New Carly block** in Tern. To use your own portrait, replace `portrait.png` in a local copy of the plugin with a square PNG before installing. This picture is independent of the desktop pet.
+With Tern 1.0.8, run `tern plugin install ./tern-block` from this repository, then choose **New Carly block** in Tern. The header shows Pippin by default. To customize it before installing, replace `portrait.png` with a square PNG and change `content: "Pippin"` in `block.css` to your pet’s name. The block’s portrait and name are independent of the desktop pet.
 
 - Copy a screenshot or image file, click the message field and press **⌘V** on Mac or **Ctrl+Shift+V** on Linux. You can also choose **Paste image into Carly** in the command palette. Tern’s normal paste rules apply, including for text. Review the attachment, add a caption if you like, then press Enter.
 - With an empty draft, click the green phone to call and the red phone to hang up. Voice requires a local desktop Carly with microphone access. Hold Space for Tern’s normal dictation.

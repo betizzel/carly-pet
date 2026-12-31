@@ -7,6 +7,7 @@
 }
 
 .tn-cy-block .cb-avatar .cy-blob,
+.tn-cy-block .cb-name,
 .tn-cy-block .cb-sub {
     display: none;
 }
@@ -18,6 +19,13 @@
 .tn-cy-block .cb-who .cb-tag {
     padding-top: 12px;
     gap: 2px;
+}
+
+.tn-cy-block .cb-tag::before {
+    content: "Pippin";
+    font-size: 13px;
+    line-height: 16px;
+    font-weight: 550;
 }
 
 .tn-cy-block .cb-tag::after {
