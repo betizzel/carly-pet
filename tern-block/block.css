@@ -102,3 +102,29 @@
 .tn-cy-block .cb-mic[aria-pressed='true']::after {
     transform: rotate(135deg);
 }
+
+/* The badge is decorative. Leave selection, links and message details to Tern. */
+.tn-cy-block .cb-bubble::after {
+    content: "♥";
+    display: var(--pet-heart, none);
+    position: absolute;
+    top: -8px;
+    right: -12px;
+    width: 22px;
+    height: 22px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: #ffedf3;
+    color: #d62e62;
+    font-size: 15px;
+    line-height: 20px;
+    border: 2px solid var(--bg-3);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 18%);
+    pointer-events: none;
+}
+
+.tn-cy-block .cb-side.out .cb-bubble::after {
+    right: auto;
+    left: -12px;
+}
