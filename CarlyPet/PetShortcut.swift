@@ -1,15 +1,17 @@
 import Carbon.HIToolbox
 
-// Register a single chord with macOS. No keyboard monitoring or Accessibility grant.
-final class VisibilityShortcut {
-    private static let id = EventHotKeyID(signature: 0x43504554, id: 1) // CPET
+// Independent registrations keep one conflicting chord from disabling the other.
+final class PetShortcut {
+    enum Action: UInt32 { case visibility = 1, snapshot }
+    private let id: EventHotKeyID
     private var key: EventHotKeyRef?
     private var handler: EventHandlerRef?
-    private let toggle: () -> Void
+    private let perform: () -> Void
     private var pressed = false
 
-    init?(_ toggle: @escaping () -> Void) {
-        self.toggle = toggle
+    init?(_ action: Action, perform: @escaping () -> Void) {
+        id = EventHotKeyID(signature: 0x43504554, id: action.rawValue) // CPET
+        self.perform = perform
         var events = [kEventHotKeyPressed, kEventHotKeyReleased].map {
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
         }
@@ -17,21 +19,23 @@ final class VisibilityShortcut {
         let count = events.count
         let installed = InstallEventHandler(target, { _, event, context in
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
+            let shortcut = Unmanaged<PetShortcut>.fromOpaque(context).takeUnretainedValue()
             var id = EventHotKeyID()
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                     nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
-                  id.signature == VisibilityShortcut.id.signature, id.id == VisibilityShortcut.id.id
+                  id.signature == shortcut.id.signature, id.id == shortcut.id.id
             else { return OSStatus(eventNotHandledErr) }
-            let shortcut = Unmanaged<VisibilityShortcut>.fromOpaque(context).takeUnretainedValue()
             let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
-            let shouldToggle = down && !shortcut.pressed
+            let firstPress = down && !shortcut.pressed
             shortcut.pressed = down
-            if shouldToggle { shortcut.toggle() }
+            if firstPress { shortcut.perform() }
             return noErr
         }, count, &events, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard installed == noErr else { return nil }
-        guard RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(controlKey | optionKey),
-                                  Self.id, target, OptionBits(kEventHotKeyExclusive), &key) == noErr else { return nil }
+        let code = action == .snapshot ? kVK_ANSI_Period : kVK_ANSI_P
+        let modifiers = action == .snapshot ? controlKey : controlKey | optionKey
+        guard RegisterEventHotKey(UInt32(code), UInt32(modifiers), id, target,
+                                  OptionBits(kEventHotKeyExclusive), &key) == noErr else { return nil }
     }
 
     deinit {

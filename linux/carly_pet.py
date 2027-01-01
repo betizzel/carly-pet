@@ -17,6 +17,7 @@ import os
 import queue
 import random
 import re
+import shutil
 import signal
 import socket
 import sys
@@ -1253,6 +1254,7 @@ class ChatWindow(Gtk.Window):
         self.attachments: list[dict[str, Any]] = []  # [{"png": bytes, "thumb": Pixbuf, "label": str}]
         self.send_pending = False
         self.voice_pending = False
+        self._selector: Gio.Subprocess | None = None
         self._feedback: tuple[str, str] | None = None  # (kind, text) kind in info|warn
         self._feedback_timer: int | None = None
         self._history_sig: tuple | None = None
@@ -1454,6 +1456,8 @@ class ChatWindow(Gtk.Window):
             self._drag_layer = None
 
     def _on_window_key_press(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:
+        if self.capturing:
+            return True
         self._sync_idle(activity=True)
         key = Gdk.keyval_name(event.keyval) or ""
         state = event.state & Gdk.ModifierType.CONTROL_MASK
@@ -1489,7 +1493,7 @@ class ChatWindow(Gtk.Window):
 
     def _sync_idle(self, activity: bool = False) -> None:
         # Only actual interaction extends the deadline, never a Tern poll.
-        if (not self.get_visible() or self.expanded or self._choosing_files or self.send_pending
+        if (not self.get_visible() or self.expanded or self._choosing_files or self.send_pending or self.capturing
                 or self.voice_pending or self._last_token == "voice"):
             if self._idle_source is not None:
                 self._idle_source.destroy()
@@ -1616,6 +1620,80 @@ class ChatWindow(Gtk.Window):
         self.app.prompt_rename()
 
     # -- attachments --------------------------------------------------------
+
+    @property
+    def capturing(self) -> bool:
+        return self._selector is not None
+
+    def snapshot(self) -> None:
+        if self.capturing or self.send_pending or self.voice_pending or self._choosing_files:
+            return
+        if len(self.attachments) >= MAX_ATTACHMENTS:
+            self.app.open_chat()
+            self.set_feedback("warn", f"Up to {MAX_ATTACHMENTS} images per message.")
+            return
+        wayland = bool(os.environ.get("WAYLAND_DISPLAY")) or not self.app.is_x11
+        tools = ("slurp", "grim") if wayland else ("maim",)
+        if not all(shutil.which(tool) for tool in tools):
+            self.app.open_chat()
+            self.set_feedback("warn", f"Install {' and '.join(tools)} for region capture.")
+            return
+        for win in (self, self.app.pet_win, self.app.bubble):
+            win.set_opacity(0)
+        self.get_display().flush()
+        self._capture_step(["slurp"] if wayland else ["maim", "--select", "--hidecursor", "--format=png"])
+        self._update_controls()
+
+    def _capture_step(self, command: list[str]) -> None:
+        flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
+        try:
+            self._selector = Gio.Subprocess.new(command, flags)
+            self._selector.communicate_async(None, None, self._capture_done, command[0])
+        except GLib.Error:
+            self._finish_snapshot(None, failed=True)
+
+    def _capture_done(self, process: Gio.Subprocess, result: Gio.AsyncResult, tool: str) -> None:
+        if self.app.shutting_down:
+            return
+        try:
+            _, out, err = process.communicate_finish(result)
+        except GLib.Error:
+            self._finish_snapshot(None, failed=True)
+            return
+        if not process.get_successful():
+            cancelled = tool != "grim" and b"cancel" in err.get_data().lower()
+            self._finish_snapshot(None, failed=not cancelled)
+            return
+        data = out.get_data()
+        if tool == "slurp" and data.strip():
+            self._capture_step(["grim", "-g", data.decode().strip(), "-"])
+        else:
+            self._finish_snapshot(data or None, failed=not data)
+
+    def stop_capture(self) -> None:
+        if self._selector is not None:
+            self._selector.force_exit()
+            self._selector = None
+
+    def _finish_snapshot(self, data: bytes | None, *, failed: bool) -> None:
+        self._selector = None
+        self.set_opacity(1)
+        self.app.bubble.set_opacity(1)
+        self._show_pet(not self.expanded)
+        self._update_controls()
+        if data is None and not failed:
+            if self.get_visible():
+                self._focus_entry()
+            return
+        self.app.open_chat()
+        if data is not None:
+            try:
+                with Image.open(io.BytesIO(data)) as image:
+                    self.add_image_attachment(image, label="Screenshot")
+                    return
+            except OSError:
+                pass
+        self.set_feedback("warn", "Could not capture the selected region.")
 
     def add_pixbuf_attachment(self, pixbuf: GdkPixbuf.Pixbuf) -> bool:
         if pixbuf.get_width() < 1 or pixbuf.get_height() < 1:
@@ -1793,7 +1871,7 @@ class ChatWindow(Gtk.Window):
     def _update_controls(self) -> None:
         self._sync_idle()
         voice_on = self._last_token == "voice"
-        pending = self.send_pending or self.voice_pending
+        pending = self.send_pending or self.voice_pending or self.capturing
         can_compose = not pending and self._last_token in ("idle", "watch", "ended")
         self.entry.set_sensitive(can_compose)
         if can_compose and self._focus_when_ready:
@@ -2656,10 +2734,12 @@ class CarlyPetApp:
         self.pet_win.set_has_tooltip(False)
         self.bubble.connect("notify::visible", self._sync_pet_tooltip)
         self.chat.connect("notify::visible", self._sync_pet_tooltip)
-        self.shortcut = None
+        self.shortcut = self.snapshot_shortcut = None
         if self.is_x11 and not os.environ.get("WAYLAND_DISPLAY"):
-            from shortcut import bind_visibility
-            self.shortcut = bind_visibility(self.toggle_visibility)
+            from shortcut import bind_shortcut
+            self.shortcut = bind_shortcut(self.toggle_visibility)
+            if shutil.which("maim"):
+                self.snapshot_shortcut = bind_shortcut(self.chat.snapshot, snapshot=True)
         self.pet_win.show_all()
         self.pet_win.move_cue(CUE_REST)
         self.resume_motion()
@@ -3143,6 +3223,7 @@ class CarlyPetApp:
             return item
 
         add_item(f"Ask {self.pet_name}…", self.open_chat)
+        add_item("Take Screenshot…" + ("    Ctrl+." if self.snapshot_shortcut else ""), self.chat.snapshot)
         add_item("Rename…", self.prompt_rename)
         add_item("Open in Tern…", self.open_tern)
         menu.append(Gtk.SeparatorMenuItem())
@@ -3253,6 +3334,8 @@ class CarlyPetApp:
                              parent=self.chat if self.chat.get_visible() else self.pet_win)
 
     def toggle_visibility(self) -> None:
+        if self.chat.capturing:
+            return
         if self.pet_win.get_visible():
             self.hide_pet()
         else:
@@ -3314,6 +3397,9 @@ class CarlyPetApp:
             self._pointer_pool.shutdown(wait=False, cancel_futures=True)
         if self.shortcut:
             self.shortcut.close()
+        if self.snapshot_shortcut:
+            self.snapshot_shortcut.close()
+        self.chat.stop_capture()
         self.settings.save()
         self.pet_win.stop_animations()
         self.bubble.dismiss()
@@ -3370,6 +3456,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--x11", action="store_true", help="Shortcut for --backend x11 (X11 or XWayland).")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--show-chat", action="store_true", help="Open the chat panel when starting.")
+    action.add_argument("--snapshot", action="store_true", help="Select a region and attach it to the chat draft.")
     action.add_argument("--toggle", action="store_true", help="Show or hide the running pet, or start it if not running.")
     parser.add_argument("--allow-multiple", action="store_true", help="Do not enforce single-instance locking.")
     parser.add_argument("--config-dir", type=Path, default=None, help="Override the settings directory (default: XDG).")
@@ -3392,17 +3479,21 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings(args.config_dir)
     inst_tag = str(settings.dir.resolve())
     instance = SingleInstance(inst_tag, enabled=not args.allow_multiple)
-    forward_cmd = "toggle" if args.toggle else "show_chat" if args.show_chat else "show"
+    forward_cmd = "snapshot" if args.snapshot else "toggle" if args.toggle else "show_chat" if args.show_chat else "show"
     role = instance.acquire_or_forward(forward_cmd)
     if role != "primary":
         instance.close()
         return 0 if role == "forwarded" else 1
 
     app = CarlyPetApp(settings, start_with_chat=args.show_chat)
+    if args.snapshot:
+        GLib.idle_add(app.chat.snapshot)
 
     def _on_ctl(cmd: str) -> None:
         if cmd == "show_chat":
             app.open_chat()
+        elif cmd == "snapshot":
+            app.chat.snapshot()
         elif cmd == "show":
             app.show_pet_from_external()
         elif cmd == "toggle":

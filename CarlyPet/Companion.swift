@@ -5,7 +5,8 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private let tern: Tern
     private var chat: ChatPanel?
-    private var visibilityShortcut: VisibilityShortcut?
+    private var visibilityShortcut: PetShortcut?
+    private var snapshotShortcut: PetShortcut?
     private var chatAnchor = CGPoint.zero
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let panel = CarlyPetApp.floatingPanel()
@@ -106,7 +107,8 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.menu?.delegate = self
         pet.menu = NSMenu()
         pet.menu?.delegate = self
-        visibilityShortcut = VisibilityShortcut { [weak self] in self?.toggleVisibility() }
+        visibilityShortcut = PetShortcut(.visibility) { [weak self] in self?.toggleVisibility() }
+        snapshotShortcut = PetShortcut(.snapshot) { [weak self] in self?.quickSnapshot() }
         showPet()
     }
 
@@ -171,6 +173,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleVisibility() {
+        guard chat?.capturing != true else { return }
         if panel.isVisible {
             chat?.dismiss()
             stopMotion()
@@ -374,22 +377,22 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bubble.contentView = nil
     }
 
-    @objc private func openChat() {
-        if !panel.isVisible { showPet() }
-        stopMotion()
-        pending = nil
-        dismiss()
-        if pet.pose != .working { pet.show(.idle) }
-        let window = chat ?? ChatPanel(tern: tern, name: petName)
+    @objc private func quickSnapshot() {
+        guard NSApp.modalWindow == nil else { return }
+        chatWindow().capture()
+    }
+
+    private func chatWindow() -> ChatPanel {
+        if let chat { return chat }
+        let window = ChatPanel(tern: tern, name: petName)
         chat = window
+        window.onReveal = { [weak self] in self?.openChat() }
         window.onRename = { [weak self] name in
             guard let self else { return }
             self.defaults.set(name, forKey: "petName")
             self.updateName()
             if self.speechTimer != nil { self.dismiss() }
         }
-        window.showPortrait(pet.sheet)
-        window.progressAbove = progress != nil
         window.onLayout = { [weak self] in
             guard let self else { return }
             if self.chat?.expanded == true { self.dismiss() }
@@ -399,7 +402,8 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.onCapture = { [weak self] capturing in
             guard let self else { return }
             self.panel.alphaValue = (capturing || self.chat?.expanded == true) ? 0 : 1
-            if capturing { self.dismiss() } else { self.showProgress() }
+            self.bubble.alphaValue = capturing ? 0 : 1
+            if !capturing { self.showProgress() }
         }
         window.onDismiss = { [weak self] timedOut in
             guard let self else { return }
@@ -413,6 +417,18 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.resumeMotion(returning: true)
         }
         window.onSubmit = { [weak self] in self?.refreshChat() }
+        return window
+    }
+
+    @objc private func openChat() {
+        if !panel.isVisible { showPet() }
+        stopMotion()
+        pending = nil
+        dismiss()
+        if pet.pose != .working { pet.show(.idle) }
+        let window = chatWindow()
+        window.showPortrait(pet.sheet)
+        window.progressAbove = progress != nil
         if !window.isVisible { chatAnchor = panel.frame.origin }
         if let screen = panel.screen ?? NSScreen.main {
             window.place(under: panel, anchor: chatAnchor, on: screen.visibleFrame)
@@ -459,6 +475,8 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return item
         }
         _ = add("Ask \(petName)…", #selector(openChat), to: menu)
+        let snapshot = snapshotShortcut == nil ? "Shortcut unavailable" : "⌃."
+        _ = add("Take Screenshot…    \(snapshot)", #selector(quickSnapshot), to: menu)
         _ = add("Rename…", #selector(renamePet), to: menu)
         _ = add("Open in Tern…", #selector(openCarly), to: menu)
         let plugin = add(installingPlugin ? "Installing agent alerts…" : "Install agent alerts…",

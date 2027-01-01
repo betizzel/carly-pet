@@ -1,10 +1,10 @@
-"""Optional X11 passive grab for Ctrl+Alt+P. Wayland uses the desktop's --toggle binding."""
+"""Optional X11 passive grabs. Wayland uses the desktop's own key bindings."""
 import sys
 
 from gi.repository import GLib
 
 
-def bind_visibility(toggle):
+def bind_shortcut(action, *, snapshot=False):
     try:
         from Xlib import X, XK, display, error
     except ImportError:
@@ -15,11 +15,17 @@ def bind_visibility(toggle):
         print(f"Carly Pet shortcut unavailable: {exc}", file=sys.stderr)
         return None
 
-    key = connection.keysym_to_keycode(XK.XK_p)
+    key = connection.keysym_to_keycode(XK.XK_period if snapshot else XK.XK_p)
     if not key:
         connection.close()
         return None
-    masks = {X.ControlMask | X.Mod1Mask}
+    mask = X.ControlMask if snapshot else X.ControlMask | X.Mod1Mask
+    if snapshot and connection.keycode_to_keysym(key, 0) != XK.XK_period:
+        if connection.keycode_to_keysym(key, 1) != XK.XK_period:
+            connection.close()
+            return None
+        mask |= X.ShiftMask
+    masks = {mask}
     locks = {connection.keysym_to_keycode(sym) for sym in (XK.XK_Num_Lock, XK.XK_Scroll_Lock)} - {0}
     for index, codes in enumerate(connection.get_modifier_mapping()):
         if index == X.LockMapIndex or locks.intersection(codes):
@@ -31,11 +37,18 @@ def bind_visibility(toggle):
     connection.sync()
     if conflict.get_error():
         connection.close()
-        print("Carly Pet: Ctrl+Alt+P is already in use.", file=sys.stderr)
+        chord = "Ctrl+." if snapshot else "Ctrl+Alt+P"
+        print(f"Carly Pet: {chord} is already in use.", file=sys.stderr)
         return None
 
     # X11 auto-repeat emits release/press pairs with identical timestamps.
     released = None
+    shortcut = Shortcut(connection)
+
+    def after_release():
+        shortcut.release_timer = None
+        action()
+        return GLib.SOURCE_REMOVE
 
     def dispatch(_fd, condition):
         nonlocal released
@@ -45,22 +58,34 @@ def bind_visibility(toggle):
             event = connection.next_event()
             if event.type not in (X.KeyPress, X.KeyRelease) or event.detail != key:
                 continue
-            if event.type == X.KeyRelease:
+            if snapshot:
+                # Let the passive grab end before maim tries to grab Escape.
+                # A repeat press cancels the immediately preceding release.
+                shortcut.cancel_release()
+                if event.type == X.KeyRelease:
+                    shortcut.release_timer = GLib.timeout_add(30, after_release)
+            elif event.type == X.KeyRelease:
                 released = event.time
             elif event.time != released:
-                toggle()
+                action()
         return GLib.SOURCE_CONTINUE
 
-    source = GLib.io_add_watch(connection.fileno(), GLib.PRIORITY_DEFAULT,
-                               GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, dispatch)
-    return VisibilityShortcut(connection, source)
+    shortcut.source = GLib.io_add_watch(connection.fileno(), GLib.PRIORITY_DEFAULT,
+                                        GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, dispatch)
+    return shortcut
 
 
-class VisibilityShortcut:
-    def __init__(self, connection, source):
+class Shortcut:
+    def __init__(self, connection):
         self.connection = connection
-        self.source = source
+        self.release_timer = None
+
+    def cancel_release(self):
+        if self.release_timer is not None:
+            GLib.source_remove(self.release_timer)
+            self.release_timer = None
 
     def close(self):
+        self.cancel_release()
         GLib.source_remove(self.source)
         self.connection.close()

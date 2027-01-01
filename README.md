@@ -18,6 +18,16 @@ At rest, your pet faces toward the center of each display: right on the left hal
 
 **Head pats:** On macOS and Linux, move the pointer back and forth across your pet’s head without clicking. Your pet dips and a little pixel heart floats up. Pats stay on your device and don’t send a message.
 
+## Attach a screenshot
+
+Press **Control + .** (period) on Mac or **Ctrl + .** on X11 with `python-xlib` and `maim` installed. Drag to select a region. Your pet opens chat with the screenshot attached to your draft, ready for a caption. Nothing is sent until you press Enter. Press **Esc** to cancel, or use **Take Screenshot…** in the pet menu if the shortcut is taken. macOS may ask for Screen Recording permission.
+
+On Wayland with `slurp` and `grim`, bind **Ctrl + .** in your desktop settings to:
+
+```sh
+python3 ~/.local/share/carly-pet/linux/carly_pet.py --snapshot
+```
+
 ## Show or hide your pet
 
 Press **Control + Option + P** on Mac or **Ctrl + Alt + P** on Linux/X11, even while another app has focus. This hides the pet, chat and bubbles together. Press again to bring the pet back. The shortcut does not quit Tern or stop an agent. If another app owns the shortcut, use the menu instead.

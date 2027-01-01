@@ -30,7 +30,8 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     private var voicePhase: String?
     private let voiceSession = Tern.VoiceSession()
     private var voiceWarning: String?
-    private var capturing = false
+    private(set) var capturing = false
+    var onReveal: (() -> Void)?
     var onCapture: ((Bool) -> Void)?
     private let nameButton = NSButton()
     var onRename: ((String) -> Void)?
@@ -349,8 +350,14 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         return true
     }
 
-    @objc private func capture() {
-        guard !capturing, !sending, !strip.full else { return }
+    @objc func capture() {
+        guard !capturing, !sending, !voicePending, attachedSheet == nil else { return }
+        guard !strip.full else {
+            if !isVisible { onReveal?() }
+            imageError("Attach up to four images per message.")
+            return
+        }
+        let wasVisible = isVisible, wasKey = isKeyWindow
         capturing = true
         updateControls()
         alphaValue = 0
@@ -358,27 +365,32 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try RegionCapture.select() }
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.capturing = false
-                self.alphaValue = 1
-                self.onCapture?(false)
-                self.updateControls()
-                guard self.isVisible else { return }
-                self.makeKeyAndOrderFront(nil)
-                self.makeFirstResponder(self.input)
-                switch result {
-                case .success(let data?):
-                    if !self.strip.append(CGImageSourceCreateWithData(data as CFData, nil)) {
-                        self.imageError("Couldn’t read this selection. Try pasting with ⌘V.")
-                    }
-                case .success(nil):
-                    if !CGPreflightScreenCaptureAccess() {
-                        self.imageError("No screenshot taken. Allow Screen Recording in System Settings, or use ⇧⌃⌘4 and paste with ⌘V.")
-                    }
-                case .failure:
-                    self.imageError("Couldn’t start screen capture. Try ⇧⌃⌘4 and paste with ⌘V.")
-                }
+                self?.finishCapture(result, wasVisible: wasVisible, wasKey: wasKey)
             }
+        }
+    }
+
+    private func finishCapture(_ result: Result<Data?, Error>, wasVisible: Bool, wasKey: Bool) {
+        capturing = false
+        alphaValue = 1
+        onCapture?(false)
+        updateControls()
+        guard !wasVisible || isVisible else { return }
+        if case .success(nil) = result, CGPreflightScreenCaptureAccess() {
+            if wasKey { present() }
+            return
+        }
+        // Leave closed chat alone until we have an attachment or an error to show.
+        if isVisible { present() } else { onReveal?() }
+        switch result {
+        case .success(let data?):
+            if !strip.append(CGImageSourceCreateWithData(data as CFData, nil)) {
+                imageError("Couldn’t read this selection. Try pasting with ⌘V.")
+            }
+        case .success(nil):
+            imageError("No screenshot taken. Allow Screen Recording in System Settings, or use ⇧⌃⌘4 and paste with ⌘V.")
+        case .failure:
+            imageError("Couldn’t start screen capture. Try ⇧⌃⌘4 and paste with ⌘V.")
         }
     }
 
