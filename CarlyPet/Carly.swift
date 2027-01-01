@@ -31,6 +31,7 @@ struct Observation {
     let conversation: [Exchange]?
     let watches: [Int]
     let workStatus: String?
+    let finishedBeforeWork: (count: Int, reply: Exchange)?
 
     init?(_ data: Data, includeChat: Bool = false) {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -66,15 +67,30 @@ struct Observation {
         }
         let done = turn?["done"] as? Bool == true
         let working = !done && (carly["phase"] as? String == "thinking" || turn?["started"] as? Bool == true)
-        if working, let steps = turn?["steps"] as? [[String: Any]], !steps.isEmpty {
-            let count = steps.lazy.filter { $0["state"] as? String == "done" }.count
-            workStatus = "Working on it… (\(count)/\(steps.count) steps done)"
-        } else if !watches.isEmpty {
-            workStatus = watches.count == 1 ? "Watching agent #\(watches[0])" : "Watching \(watches.count) agents"
-        } else if done && turn?["past"] as? Bool != true {
-            workStatus = "Turn ended · No agent watch"
+        if working {
+            // Tern appends queued questions after the turn whose steps are streaming.
+            let pending = turns.suffix(from: turns.lastIndex { $0["done"] as? Bool == true }.map { $0 + 1 } ?? 0)
+            let active = pending.first
+            let queued = max(0, pending.count - (active?["started"] as? Bool == false ? 0 : 1))
+            let finished = turns.prefix(upTo: pending.startIndex)
+            if let last = finished.last, last["past"] as? Bool != true {
+                finishedBeforeWork = (finished.count, Exchange(last))
+            } else {
+                finishedBeforeWork = nil
+            }
+            var line = "Working on it…"
+            if let steps = active?["steps"] as? [[String: Any]], !steps.isEmpty {
+                let count = steps.lazy.filter { $0["state"] as? String == "done" }.count
+                line += " (\(count)/\(steps.count) steps done)"
+            }
+            workStatus = queued > 0 ? "\(line) · \(queued) queued" : line
         } else {
-            workStatus = nil
+            finishedBeforeWork = nil
+            if !watches.isEmpty {
+                workStatus = watches.count == 1 ? "Watching agent #\(watches[0])" : "Watching \(watches.count) agents"
+            } else {
+                workStatus = done && turn?["past"] as? Bool != true ? "Turn ended · No agent watch" : nil
+            }
         }
         if working {
             key = .working
@@ -219,7 +235,8 @@ struct Tern {
         // Submitting also clears Tern's own composer, including any attachments.
         guard let state = observe() else { return .offline }
         guard !state.hasDraft else { return .draft }
-        guard state.key != .working, state.voicePhase == nil else { return .busy }
+        // Only the text queue accepts follow-ups while the native editor is disabled.
+        guard state.voicePhase == nil, screenshots.isEmpty || state.key != .working else { return .busy }
 
         // Keep text out of argv. Each quoted argument stays on one scenario line.
         let encoder = JSONEncoder()

@@ -27,6 +27,8 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var expiry: Timer?
     private var speechTimer: Timer?
     private var progress: String?
+    private var finishedCount: Int?
+    private var interimReply: (text: String, until: TimeInterval)?
     private var nextChatter = ProcessInfo.processInfo.systemUptime + 15
     private var chatter: Bool { !defaults.bool(forKey: "quietPet") }
     private var previews: Bool { defaults.bool(forKey: "showPreviews") }
@@ -189,6 +191,8 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pollTimer = nil
             monitor = TurnMonitor()
             progress = nil
+            finishedCount = nil
+            interimReply = nil
         } else { showPet() }
     }
 
@@ -285,14 +289,34 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // The next queued turn can start before the poll that sees the previous reply.
+    private func progressLine(_ sample: Observation?) -> String? {
+        guard let sample, sample.key == .working, sample.voicePhase == nil else {
+            finishedCount = nil
+            interimReply = nil
+            return nil
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let finished = sample.finishedBeforeWork
+        if let finishedCount, let finished, finished.count > finishedCount {
+            let preview = finished.reply.answer.prefix(240).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            let summary = finished.reply.failed ? "A reply failed. Open chat for details." : "Reply ready. Open chat to read it."
+            interimReply = (previews && !preview.isEmpty ? preview : summary, now + 15)
+        }
+        finishedCount = finished?.count ?? 0
+        let line = sample.workStatus ?? "Working on it…"
+        if let interimReply, now < interimReply.until { return line + "\n" + interimReply.text }
+        interimReply = nil
+        return line
+    }
+
     func receive(_ sample: Observation?) {
         // Streaming text may change many times during a single working state.
         chat?.update(sample)
         // Losing the relay must not recall an answer already on its way.
         if sample == nil && (pending != nil || expiry != nil) { return }
         guard panel.isVisible else { return }
-        let line = sample?.key == .working && sample?.voicePhase == nil
-            ? (sample?.workStatus ?? "Working on it…") : nil
+        let line = progressLine(sample)
         if progress != line {
             if progress != nil { dismiss() }
             progress = line
@@ -594,6 +618,13 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePreviews() {
         defaults.set(!previews, forKey: "showPreviews")
+        if interimReply != nil {
+            interimReply = nil
+            progress = nil
+            chat?.progressAbove = false
+            dismiss()
+            refreshChat()
+        }
         if expiry != nil { finishNotice() }
         else if speechTimer != nil { dismiss() }
     }

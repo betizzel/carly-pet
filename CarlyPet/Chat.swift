@@ -49,8 +49,11 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     private var workStatus: String?
     private var connected = false
     private var sending = false
-    private var ready = false
-    private var unconfirmed = false
+    private enum SendMode { case blocked, followUp, ready }
+    private var sendMode = SendMode.blocked
+    private var unconfirmed = false {
+        didSet { if oldValue != unconfirmed { arrange() } }
+    }
     var onDismiss: ((_ timedOut: Bool) -> Void)?
     var onSubmit: (() -> Void)?
     override var canBecomeKey: Bool { true }
@@ -118,6 +121,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         card.addSubview(scroll)
         card.addSubview(strip)
         strip.changed = { [weak self] in
+            self?.unconfirmed = false
             self?.arrange()
             self?.updateControls()
             self?.syncIdleTimer(activity: true)
@@ -190,7 +194,12 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         recentDetail.stringValue = connected ? (answer.isEmpty ? "What’s on your mind?" : answer) : status.stringValue
         if connected, let workStatus { recentTitle.stringValue = workStatus }
         recentDetail.textColor = connected ? NSColor.white.withAlphaComponent(0.65) : status.textColor
-        let hint = expanded ? "Send a message" : (latest == nil ? "Start new chat" : "Message \(petName)")
+        let hint: String
+        if sendMode == .followUp {
+            hint = strip.images.isEmpty ? "Follow up with \(petName)" : "Send images after reply"
+        } else {
+            hint = expanded ? "Send a message" : (latest == nil ? "Start new chat" : "Message \(petName)")
+        }
         if input.placeholderString != hint { input.placeholderString = hint }
         status.isHidden = !expanded || (connected && workStatus == nil)
     }
@@ -220,10 +229,11 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     private func arrange() {
         let extra: CGFloat = strip.images.isEmpty ? 0 : 62
         let width: CGFloat = expanded ? min(600, screenSize.width - 20) : 340
-        let h = expanded ? min(820, screenSize.height - 20) : (progressAbove ? 54 : 110) + extra
+        let compact = progressAbove && !unconfirmed
+        let h = expanded ? min(820, screenSize.height - 20) : (compact ? 54 : 110) + extra
         setContentSize(NSSize(width: width, height: h))
         for view in [background, scroll, nameButton, portrait, micButton, openButton] { view.isHidden = !expanded }
-        for view in [recent, recentTitle, recentDetail, openRecent, clock] { view.isHidden = expanded || progressAbove }
+        for view in [recent, recentTitle, recentDetail, openRecent, clock] { view.isHidden = expanded || compact }
         background.frame = NSRect(x: 0, y: 0, width: width, height: h)
         openButton.imagePosition = width < 408 ? .imageOnly : .imageRight
         openButton.frame = NSRect(x: 54, y: h - 44, width: width < 408 ? 36 : 124, height: 32)
@@ -245,7 +255,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         expandButton.toolTip = expanded ? "Back to quick chat" : "Expand conversation"
         portrait.frame = NSRect(x: width / 2 - 18, y: h - 43, width: 36, height: 38)
         status.frame = NSRect(x: 14, y: h - 86, width: width - 28, height: 16)
-        strip.setFrameOrigin(NSPoint(x: 6, y: expanded ? 55 : (progressAbove ? 5 : 61)))
+        strip.setFrameOrigin(NSPoint(x: 6, y: expanded ? 55 : (compact ? 5 : 61)))
         let bottom: CGFloat = 57 + extra
         scroll.frame = NSRect(x: 12, y: bottom, width: width - 24, height: max(1, h - bottom - 88))
         updateName()
@@ -286,7 +296,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     @objc private func toggleVoice() {
         guard !voicePending else { return }
         let start = voicePhase == nil
-        guard !start || (ready && !sending && !capturing) else { return }
+        guard !start || (sendMode == .ready && !sending && !capturing) else { return }
         voiceWarning = nil
         voicePending = true
         showStatus(start ? "Connecting voice…" : "Ending voice…")
@@ -432,7 +442,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     func present() {
         presentationID += 1
         if !isVisible {
-            ready = false
+            sendMode = .blocked
             showStatus(sending ? "Sending…" : "Connecting to Tern…")
         }
         makeKeyAndOrderFront(nil)
@@ -516,6 +526,10 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     private var message: String { input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func controlTextDidChange(_ obj: Notification) {
+        if unconfirmed {
+            unconfirmed = false
+            showStatus("Draft edited")
+        }
         syncIdleTimer(activity: true)
         updateControls()
     }
@@ -524,9 +538,13 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         syncIdleTimer()
         strip.locked = sending || capturing
         attachButton.isEnabled = !strip.locked && !strip.full
-        voiceButton.isEnabled = !voicePending && !strip.locked && (voicePhase != nil || ready)
+        voiceButton.isEnabled = !voicePending && !strip.locked && (voicePhase != nil || sendMode == .ready)
         micButton.isEnabled = voiceButton.isEnabled
-        sendButton.isEnabled = ready && !voicePending && !strip.locked && (!message.isEmpty || !strip.images.isEmpty)
+        let waitingForImages = sendMode == .followUp && !strip.images.isEmpty
+        sendButton.toolTip = waitingForImages ? "Send images after this reply" :
+            (sendMode == .followUp ? "Queue follow-up (Return)" : "Send (Return)")
+        sendButton.isEnabled = sendMode != .blocked && !unconfirmed && !waitingForImages && !voicePending && !strip.locked &&
+            (!message.isEmpty || !strip.images.isEmpty)
         sendButton.layer?.backgroundColor = NSColor(srgbRed: 0.37, green: 0.64, blue: 0.95,
                                                    alpha: sendButton.isEnabled ? 0.92 : 0.32).cgColor
     }
@@ -548,7 +566,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         }
         guard isVisible, !sending else { return }
         guard let sample else {
-            ready = false
+            sendMode = .blocked
             showStatus("Open a Tern window to connect.", warning: true)
             return
         }
@@ -558,7 +576,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         }
         workStatus = sample.workStatus
         syncVoice(sample.voicePhase)
-        ready = !sample.hasDraft && sample.key != .working && voicePhase == nil
+        sendMode = sample.hasDraft || voicePhase != nil ? .blocked : (sample.key == .working ? .followUp : .ready)
         if let voiceWarning {
             showStatus(voiceWarning, warning: true)
         } else if let phase = voicePhase {
@@ -566,10 +584,10 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
             showStatus(description, warning: phase == "error")
         } else if sample.hasDraft {
             showStatus("Finish your draft in Tern first.", warning: true)
+        } else if unconfirmed {
+            showStatus("Not confirmed. Check Tern, then edit to retry.", warning: true)
         } else if sample.key == .working {
             showStatus(sample.workStatus ?? "Thinking…")
-        } else if unconfirmed {
-            showStatus("Unconfirmed. Check Tern before retrying.", warning: true)
         } else {
             showStatus(sample.workStatus ?? "Connected to Tern", connected: true)
         }
@@ -578,10 +596,10 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     @objc private func send() {
         let text = message
         let screenshots = strip.images
-        guard ready, !sending, !capturing, !voicePending, !text.isEmpty || !screenshots.isEmpty else { return }
+        guard sendButton.isEnabled else { return }
         voiceWarning = nil
         sending = true
-        ready = false
+        sendMode = .blocked
         input.isEditable = false
         showStatus("Sending…")
         DispatchQueue.global(qos: .userInitiated).async { [weak self, tern] in

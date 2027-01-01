@@ -20,6 +20,8 @@ At rest, your pet faces toward the center of each display: right on the left hal
 
 ## Longer conversations
 
+While your pet is working, type a follow-up and press **Enter**. Tern queues text messages in order without interrupting the current reply. The progress bubble shows how many are waiting. You can prepare an image while you wait, but send it after the last reply.
+
 Click the recent reply or the arrow to expand quick chat into a larger reading window with up to 30 recent exchanges. **Open in Tern** brings up the conversation in a Carly block, reusing one on the current tab when available. The pet and Tern share the conversation, not unsent drafts: text and images you haven’t sent stay with your pet.
 
 ## Attach a screenshot

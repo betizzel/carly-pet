@@ -23,6 +23,7 @@ VOICE_STOP_SELECTOR = "#carly.live .cy-sphere"
 COMMAND_TIMEOUT = 5.0
 SCRIPT_TIMEOUT = 12.0
 MAX_IMAGES = 4
+UNCONFIRMED = "Not confirmed. Check Tern, then edit to retry."
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _PASSTHROUGH_ENV = (
     "HOME",
@@ -65,7 +66,7 @@ def _quote(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _has_draft(carly: dict) -> bool:
+def has_draft(carly: dict) -> bool:
     field = carly.get("field")
     attachments = carly.get("attachments")
     return (isinstance(field, str) and bool(field)) or (
@@ -128,7 +129,7 @@ def status(carly: dict | None) -> str:
         return "voice"
     if _is_working(carly):
         return "working"
-    if _has_draft(carly):
+    if has_draft(carly):
         return "draft"
     if watch_panes(carly):
         return "watch"
@@ -293,7 +294,7 @@ class Tern:
             if after is not None and voice_phase(after) is None:
                 return "sent"
             return "Tern did not confirm that voice stopped; turn it off inside Tern."
-        if _has_draft(state):
+        if has_draft(state):
             return "Carly has a draft or attachments in Tern; clear them before starting voice."
         if _is_working(state):
             return "Carly is working on a turn; wait for it to finish before starting voice."
@@ -327,18 +328,19 @@ class Tern:
         state = self.observe()
         if state is None:
             return "Tern is not reachable. Open a desktop Tern window with Carly first."
-        if _has_draft(state):
+        if has_draft(state):
             return "Carly's composer in Tern has a draft or attachments. Clear or send it there first; nothing was sent."
         if voice_phase(state) is not None:
             return "Voice is active in Tern; turn it off before sending a chat message."
-        if _is_working(state):
-            return "Carly is still working on the current turn; try again when she finishes."
+        # The native queue accepts text, but the image editor is disabled during a turn.
+        if shots and _is_working(state):
+            return "Send images after this reply. Your draft is still here."
 
         if not shots:
             script = "carly queue " + _quote(body) + "\n"
             if self._submit_script(script):
                 return "sent"
-            return "Tern did not confirm the message. Check Carly in Tern before retrying."
+            return UNCONFIRMED
 
         folder = None
         try:
@@ -358,18 +360,18 @@ class Tern:
                 lines.append("carly close")
             script = "\n".join(lines) + "\n"
             if not self._submit_script(script):
-                return "Tern did not accept the screenshot message. Check Carly's composer in Tern before retrying."
+                return UNCONFIRMED
             after = self.observe()
             last = last_turn(after) if after is not None else None
             question = last.get("asked") if isinstance(last, dict) else None
             if (
                 after is not None
-                and not _has_draft(after)
+                and not has_draft(after)
                 and isinstance(question, str)
                 and question.endswith(f"#{len(shots)}")
             ):
                 return "sent"
-            return "Tern did not confirm sending the screenshots. Check Carly's composer in Tern before retrying."
+            return UNCONFIRMED
         except OSError:
             return "Could not stage temporary screenshot files for Tern; nothing was sent."
         finally:

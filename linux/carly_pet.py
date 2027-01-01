@@ -1258,6 +1258,7 @@ class ChatWindow(Gtk.Window):
 
         self.attachments: list[dict[str, Any]] = []  # [{"png": bytes, "thumb": Pixbuf, "label": str}]
         self.send_pending = False
+        self._unconfirmed = False
         self.voice_pending = False
         self._selector: Gio.Subprocess | None = None
         self._feedback: tuple[str, str] | None = None  # (kind, text) kind in info|warn
@@ -1412,7 +1413,6 @@ class ChatWindow(Gtk.Window):
         self.set_title(f"{name} · Carly Pet")
         self.name_btn.set_label(name)
         self.entry.get_accessible().set_name(f"Message {name}")
-        self.send_btn.set_tooltip_text(f"Send message to {name} (Enter)")
         self._refresh_summary()
         if self.expanded:
             self._rebuild_history_if_needed(self._last_carly)
@@ -1498,6 +1498,7 @@ class ChatWindow(Gtk.Window):
     # -- visibility and placement ------------------------------------------
 
     def _entry_changed(self, _entry: Gtk.Entry) -> None:
+        self._draft_edited()
         self._sync_idle(activity=True)
         self._update_controls()
 
@@ -1574,7 +1575,7 @@ class ChatWindow(Gtk.Window):
             widget.set_visible(expanded)
         for widget in (self.voice_btn, self.expand_btn):
             widget.set_visible(not expanded)
-        self.recent.set_visible(not expanded and not self.app.current_working)
+        self.recent.set_visible(not expanded and (self._unconfirmed or not self.app.current_working))
         self.strip_box.set_visible(bool(self.attachments))
         self.outer.reorder_child(self.strip_box, 2 if expanded else 3)
         self.controls.set_margin_bottom(0 if expanded else 12)
@@ -1743,8 +1744,15 @@ class ChatWindow(Gtk.Window):
         self.attachments.clear()
         self._rebuild_strip()
 
+    def _draft_edited(self) -> None:
+        if self._unconfirmed:
+            self._unconfirmed = False
+            self.update_state(self._last_carly, self._last_token)
+
     def _rebuild_strip(self) -> None:
+        self._draft_edited()
         self._sync_idle(activity=True)
+        self._refresh_summary()
         for child in self.strip_box.get_children():
             self.strip_box.remove(child)
         for idx, item in enumerate(self.attachments):
@@ -1839,7 +1847,9 @@ class ChatWindow(Gtk.Window):
         detail = str(last.get("error") or last.get("answer") or "What’s on your mind?")
         warning = False
         status = ""
-        if self._feedback:
+        if self._unconfirmed:
+            status, warning = _bridge.UNCONFIRMED, True
+        elif self._feedback:
             kind, status = self._feedback
             warning = kind == "warn"
         elif self._last_carly is None or token == "offline":
@@ -1863,14 +1873,22 @@ class ChatWindow(Gtk.Window):
         self.recent_title.set_text(" ".join(title.split()))
         self.recent_detail.set_text(" ".join((status or detail).split()))
         self.recent.set_tooltip_text(status or "Open conversation")
-        hint = "Send a message" if self.expanded else (f"Message {self.app.pet_name}" if last else "Start new chat")
+        if token == "working":
+            hint = "Send images after reply" if self.attachments else f"Follow up with {self.app.pet_name}"
+            tip = "Send images after this reply" if self.attachments else "Queue follow-up (Enter)"
+            if _bridge.has_draft(self._last_carly or {}):
+                tip = "Finish your draft in Tern first"
+        else:
+            hint = "Send a message" if self.expanded else (f"Message {self.app.pet_name}" if last else "Start new chat")
+            tip = f"Send message to {self.app.pet_name} (Enter)"
+        self.send_btn.set_tooltip_text(tip)
         if self.entry.get_placeholder_text() != hint:
             self.entry.set_placeholder_text(hint)
 
     def update_state(self, carly: dict | None, token: str) -> None:
         self._last_carly = carly
         self._last_token = token
-        show_recent = token != "working"
+        show_recent = self._unconfirmed or token != "working"
         if self.get_visible() and not self.expanded and self.recent.get_visible() != show_recent:
             self.recent.set_visible(show_recent)
             self.reposition_near_pet()
@@ -1883,14 +1901,16 @@ class ChatWindow(Gtk.Window):
         self._sync_idle()
         voice_on = self._last_token == "voice"
         pending = self.send_pending or self.voice_pending or self.capturing
-        can_compose = not pending and self._last_token in ("idle", "watch", "ended")
+        working = self._last_token == "working"
+        can_compose = not pending and self._last_token in ("idle", "watch", "ended", "working")
         self.entry.set_sensitive(can_compose)
         if can_compose and self._focus_when_ready:
             self._focus_entry()
         self.attach_btn.set_sensitive(can_compose and len(self.attachments) < MAX_ATTACHMENTS)
         has_content = bool(self.entry.get_text().strip() or self.attachments)
-        self.send_btn.set_sensitive(can_compose and has_content)
-        can_toggle_voice = (voice_on and not pending) or (can_compose and not self.attachments)
+        blocked = working and (bool(self.attachments) or _bridge.has_draft(self._last_carly or {}))
+        self.send_btn.set_sensitive(can_compose and has_content and not blocked and not self._unconfirmed)
+        can_toggle_voice = (voice_on and not pending) or (can_compose and not working and not self.attachments)
         for button, symbol in ((self.voice_btn, "wave"), (self.call_btn, "phone"), (self.mic_btn, "mic")):
             button.set_sensitive(can_toggle_voice)
             if self._voice_active != voice_on:
@@ -1993,10 +2013,12 @@ class ChatWindow(Gtk.Window):
             self.entry.set_text("")
             self.clear_attachments()
             self.set_feedback("info", "Message sent.", timeout_ms=2500)
+        elif not ok or payload == _bridge.UNCONFIRMED:
+            self._unconfirmed = True
+            self.set_feedback("info", "")
+            self.update_state(self._last_carly, self._last_token)
         else:
-            msg = payload if (ok and isinstance(payload, str) and payload.strip()) else (
-                f"{payload}" if isinstance(payload, Exception) else "Could not send message. Check Tern and try again."
-            )
+            msg = payload if isinstance(payload, str) and payload.strip() else "Could not send message. Check Tern and try again."
             self.set_feedback("warn", msg)
         self._update_controls()
         if self.get_visible():
@@ -2733,6 +2755,8 @@ class CarlyPetApp:
         self.menu: Gtk.Menu | None = None
         self.menu_open = False
         self.progress: str | None = None
+        self._finished_count: int | None = None
+        self._interim_reply: tuple[str, float] | None = None
 
         self.pending_result: tuple[bool, str] | None = None
 
@@ -3095,16 +3119,45 @@ class CarlyPetApp:
         return self.progress is not None
 
     def _working_line(self, carly: dict) -> str:
-        steps = (_bridge.last_turn(carly) or {}).get("steps")
+        # Tern appends queued questions after the turn whose steps are streaming.
+        turns = carly.get("turns")
+        if not isinstance(turns, list):
+            turns = []
+        finished = len(turns)
+        while finished and isinstance(turns[finished - 1], dict) and not turns[finished - 1].get("done"):
+            finished -= 1
+        if self._finished_count is not None and finished > self._finished_count:
+            last = turns[finished - 1]
+            if isinstance(last, dict) and last.get("done") and not last.get("past"):
+                error = last.get("error")
+                text = "A reply failed. Open chat for details." if error else "Reply ready. Open chat to read it."
+                if self.settings["show_previews"]:
+                    text = " ".join(str(error or last.get("answer") or "")[:240].split()) or text
+                self._interim_reply = (text, time.monotonic() + 15)
+        self._finished_count = finished
+        active = turns[finished] if finished < len(turns) else None
+        queued = len(turns) - finished
+        if active and active.get("started") is not False:
+            queued -= 1
+        steps = active.get("steps") if active else None
+        line = "Working on it…" if self.settings["chatter"] else "Working…"
         if isinstance(steps, list) and steps:
             done = sum(1 for step in steps if isinstance(step, dict) and step.get("state") == "done")
-            return f"Working on it… ({done}/{len(steps)} steps done)"
-        return "Working on it…" if self.settings["chatter"] else "Working…"
+            line = f"Working on it… ({done}/{len(steps)} steps done)"
+        return f"{line} · {queued} queued" if queued else line
 
     def show_progress(self) -> None:
-        if (self.progress and self.pet_win.get_visible() and not self.chat.expanded
-                and self.bubble.current_text != self.progress):
-            self._show_bubble(self.progress, failed=False, seconds=None)
+        if not self.progress or not self.pet_win.get_visible() or self.chat.expanded:
+            return
+        text = self.progress
+        if self._interim_reply:
+            reply, until = self._interim_reply
+            if time.monotonic() < until:
+                text += "\n" + reply
+            else:
+                self._interim_reply = None
+        if self.bubble.current_text != text:
+            self._show_bubble(text, failed=False, seconds=None)
 
     def request_poll(self, delay_ms: int = 0, force: bool = False) -> None:
         if self.shutting_down:
@@ -3141,6 +3194,8 @@ class CarlyPetApp:
         carly = payload if (ok and isinstance(payload, dict)) else None
         token = _bridge.status(carly)
         self.progress = self._working_line(carly) if token == "working" else None
+        if self.progress is None:
+            self._finished_count = self._interim_reply = None
         if self.chat.get_visible():
             self.chat.update_state(carly, token)
 
@@ -3202,14 +3257,14 @@ class CarlyPetApp:
 
     def _show_reply(self, text: str, failed: bool) -> None:
         self._show_bubble(text, failed=failed, seconds=15.0, on_dismiss=self._on_notice_done)
-        if self.chat.get_visible():
-            self.chat.reposition_near_pet()
 
     def _show_bubble(self, text: str, failed: bool, seconds: float | None,
                      on_dismiss: Callable[[], None] | None = None) -> None:
         rect = self.pet_win.rect()
         area = self.workarea_for_point(rect.mid_x, rect.mid_y)
         self.bubble.show_text(text, self.pet_name, rect, area, failed, seconds, on_dismiss)
+        if self.chat.get_visible() and not self.chat.expanded:
+            self.chat.reposition_near_pet()
 
     def _on_notice_done(self) -> None:
         if self.pet_win.pose not in ("working",):
@@ -3314,7 +3369,9 @@ class CarlyPetApp:
     def toggle_setting(self, key: str) -> None:
         self.settings[key] = not bool(self.settings[key])
         if key == "show_previews" and not self.settings["show_previews"]:
+            self._interim_reply = None
             self.bubble.dismiss(notify=True)
+            self.show_progress()
         self._save_soon()
 
     def set_scale(self, scale: float) -> None:
@@ -3362,6 +3419,7 @@ class CarlyPetApp:
         self.pending_result = None
         self.monitor = TurnMonitor()
         self.progress = None
+        self._finished_count = self._interim_reply = None
 
     def show_pet_from_external(self) -> None:
         self.pet_win.show_all()

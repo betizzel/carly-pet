@@ -123,7 +123,40 @@ def exercise(home):
             pet.Gtk.main_iteration_do(True)
         app._on_observed(True, working)
         assert app.bubble.get_visible() and not app.chat.recent.get_visible()
+        assert app.chat.entry.get_sensitive() and app.chat.send_btn.get_sensitive()
+        assert not app.chat.voice_btn.get_sensitive()
+        queued = {'phase': 'thinking', 'turns': [
+            dict(working['turns'][0], steps=[{'state': 'done'}]),
+            {'asked': 'first follow-up', 'started': False, 'done': False},
+            {'asked': 'second follow-up', 'started': False, 'done': False},
+        ]}
+        app._on_observed(True, queued)
+        assert '2 queued' in app.bubble.current_text and '1/1 steps done' in app.bubble.current_text
+        queued['turns'][0].update(done=True, answer='do not leak this answer')
+        queued['turns'][1]['started'] = True
+        app._on_observed(True, queued)
+        assert 'Reply ready' in app.bubble.current_text and '1 queued' in app.bubble.current_text
+        assert 'do not leak' not in app.bubble.current_text
+        app.toggle_setting('show_previews')
+        queued['turns'][1].update(done=True, answer='first follow-up answer')
+        queued['turns'][2]['started'] = True
+        app._on_observed(True, queued)
+        assert 'first follow-up answer' in app.bubble.current_text and app.current_working
+        app.toggle_setting('show_previews')
+        assert 'first follow-up answer' not in app.bubble.current_text
+        app.chat._on_send_done(True, bridge.UNCONFIRMED)
+        app._on_observed(True, queued)
+        assert not app.chat.send_btn.get_sensitive() and app.chat.recent.get_visible()
+        assert 'Check Tern' in app.chat.recent_detail.get_text()
+        app.chat.entry.set_text('keep this draft!')
+        assert app.chat.send_btn.get_sensitive() and not app.chat.recent.get_visible()
+        app.chat.entry.set_text('keep this draft')
+        app._on_observed(True, dict(queued, field='unsent in Tern'))
+        assert not app.chat.send_btn.get_sensitive() and app.chat.entry.get_text() == 'keep this draft'
+        app._on_observed(True, working)
+        assert app.chat.send_btn.get_sensitive()
         assert app.chat.add_image_attachment(Image.new('RGB', (48, 24), 'blue'))
+        assert not app.chat.send_btn.get_sensitive()
         timer = app.chat._idle_source
         assert 59_000_000 < timer.get_ready_time() - pet.GLib.get_monotonic_time() <= 60_000_000
         timer.set_ready_time(pet.GLib.get_monotonic_time() + 5_000_000)
@@ -151,7 +184,9 @@ def exercise(home):
         app.open_chat()
         app._on_observed(True, done)
         assert app.chat.recent.get_visible() and not app.bubble.get_visible()
+        assert app.chat.send_btn.get_sensitive() and len(app.chat.attachments) == 1
         app.chat.update_state({'voice': {'phase': 'listening'}}, 'voice')
+        assert not app.chat.send_btn.get_sensitive()
         assert app.chat._idle_source is None
         app.hide_pet()
         assert not app.chat.messages_box.get_children()
