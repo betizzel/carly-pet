@@ -885,7 +885,8 @@ def draw_badge(cr: cairo.Context, cx: float, cy: float, radius: float = 8.0) -> 
 # ---------------------------------------------------------------------------
 
 class BubbleWindow(Gtk.Window):
-    MAX_TEXT_W = 218
+    MAX_TEXT_W = 312
+    MAX_TEXT_H = 110
 
     def __init__(self) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -907,7 +908,7 @@ class BubbleWindow(Gtk.Window):
         self._failed = False
         self._tail_down = True
         self._card_w = 160
-        self._card_h = 90
+        self._natural_h = self._card_h = 90
         self._tip_x = 80.0
         self._pet_pos = (0.0, 0.0)
         self.on_dismiss: Callable[[], None] | None = None
@@ -962,7 +963,7 @@ class BubbleWindow(Gtk.Window):
         b_layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         b_layout.set_ellipsize(Pango.EllipsizeMode.END)
         b_layout.set_spacing(int(2 * Pango.SCALE))
-        b_layout.set_height(55 * Pango.SCALE)
+        b_layout.set_height(self.MAX_TEXT_H * Pango.SCALE)
         b_layout.set_text(self._text, -1)
         return s_layout, b_layout
 
@@ -979,12 +980,8 @@ class BubbleWindow(Gtk.Window):
         speaker_w, _ = s_layout.get_pixel_size()
         text_w, text_h = b_layout.get_pixel_size()
         self._card_w = min(self.MAX_TEXT_W, max(94, speaker_w + 26, text_w + 2)) + 28
-        self._card_h = min(55, text_h + 2) + 47
-        win_w, win_h = self._card_w + 2 * SHADOW_PAD, self._card_h + 2 * SHADOW_PAD + 10
-        # Changing the monitor after mapping recreates the Wayland surface
-        # before its first frame, leaving the speech bubble invisible.
-        self.set_size_request(win_w, win_h)
-        self.resize(win_w, win_h)
+        self._natural_h = min(self.MAX_TEXT_H, text_h + 2) + 47
+        # Choose the Wayland monitor before mapping the bubble.
         self.reposition(pet_rect, workarea)
         self.show_all()
         self._clear_input_shape()
@@ -1010,11 +1007,16 @@ class BubbleWindow(Gtk.Window):
         if notify and had_content and cb is not None:
             cb()
 
-    def reposition(self, pet_rect: Rect, workarea: Rect) -> None:
+    def reposition(self, pet_rect: Rect, workarea: Rect, *, above_chat: bool = False) -> None:
         self._pet_pos = (pet_rect.mid_x, pet_rect.mid_y)
+        available = int(pet_rect.y - workarea.y) - 34
+        self._card_h = min(self._natural_h, max(68, available)) if above_chat else self._natural_h
         win_w = self._card_w + 2 * SHADOW_PAD
         win_h = self._card_h + 2 * SHADOW_PAD + 10
-        above = pet_rect.y - (self._card_h + 34) >= workarea.y
+        if self.get_size_request() != (win_w, win_h):
+            self.set_size_request(win_w, win_h)
+            self.resize(win_w, win_h)
+        above = above_chat or available >= self._card_h
         self._tail_down = above
         if above:
             wy = pet_rect.y - 6 - (SHADOW_PAD + self._card_h + 9)
@@ -1073,6 +1075,7 @@ class BubbleWindow(Gtk.Window):
         draw_badge(cr, x + 22, y + 21, 8)
 
         s_layout, b_layout = self._build_layouts(cr)
+        b_layout.set_height((ch - 47) * Pango.SCALE)
         cr.set_source_rgb(*((0.91, 0.91, 0.94) if not self._failed else (1.0, 0.62, 0.26)))
         cr.move_to(x + 38, y + 12)
         PangoCairo.show_layout(cr, s_layout)
@@ -1226,8 +1229,9 @@ def _chat_button(symbol: str, title: str, action: Callable, size: int, glass: bo
 
 
 class ChatWindow(Gtk.Window):
-    DEFAULT_W = 340
-    DEFAULT_H = 640
+    QUICK_W = 340
+    EXPANDED_W = 600
+    EXPANDED_H = 820
 
     def __init__(self, app: "CarlyPetApp") -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -1241,6 +1245,7 @@ class ChatWindow(Gtk.Window):
         self.set_resizable(False)
         self.expanded = False
         self._anchor: tuple[int, int] | None = None
+        self.presentation_id = 0
         self._panel_pos = (0, 0)
         self._voice_active = False
         self.stick()
@@ -1295,6 +1300,11 @@ class ChatWindow(Gtk.Window):
         self.back_btn = _chat_button("down", "Back to quick chat", self._toggle_expanded, 36, True)
         self.call_btn = _chat_button("phone", "Start voice chat", self._on_voice_clicked, 36, True)
         top.pack_start(self.back_btn, False, False, 0)
+        self.open_btn = Gtk.Button(label="Open in Tern")
+        self.open_btn.get_style_context().add_class("cp-name-btn")
+        self.open_btn.set_tooltip_text("Open this conversation in a Carly block in Tern")
+        self.open_btn.connect("clicked", lambda *_: self.app.open_tern())
+        top.pack_start(self.open_btn, False, False, 8)
         top.pack_end(self.call_btn, False, False, 0)
         self.avatar = Gtk.Image()
         top.set_center_widget(self.avatar)
@@ -1511,6 +1521,7 @@ class ChatWindow(Gtk.Window):
         return False
 
     def show_panel(self) -> None:
+        self.presentation_id += 1
         if not self.get_visible():
             pet = self.app.pet_win
             self._anchor = (pet.pos_x, pet.pos_y)
@@ -1587,8 +1598,8 @@ class ChatWindow(Gtk.Window):
         x, y = self._anchor
         cx, cy = x + pet.width / 2, y + pet.height / 2
         wa = self.app.workarea_for_point(cx, cy)
-        width = self.DEFAULT_W + 2 * SHADOW_PAD
-        height = (min(self.DEFAULT_H, int(wa.h) - 2 * SHADOW_PAD) if self.expanded
+        width = min(self.EXPANDED_W + 2 * SHADOW_PAD, int(wa.w)) if self.expanded else self.QUICK_W + 2 * SHADOW_PAD
+        height = (min(self.EXPANDED_H, int(wa.h) - 2 * SHADOW_PAD) if self.expanded
                   else (110 if self.recent.get_visible() else 54) + (62 if self.attachments else 0)) + 2 * SHADOW_PAD
         if self.get_size_request() != (width, height):
             self.set_size_request(width, height)
@@ -1601,8 +1612,8 @@ class ChatWindow(Gtk.Window):
                 ny = pet.pos_y + self.offset_from_pet[1]
         else:
             # Leave the same headroom as AppKit for the progress bubble.
-            if self.app.current_working and not pet._dragging:
-                y = max(y, wa.y + 136)
+            if (self.app.current_working or self.app.notice_active) and not pet._dragging:
+                y = max(y, wa.y + 196)
             ny = min(y + pet.height + 4 - SHADOW_PAD, wa.bottom - height)
             if not pet._dragging:
                 pet.set_position_xy(nx + width / 2 - pet.width / 2, max(wa.y, ny + SHADOW_PAD - 4 - pet.height))
@@ -1614,7 +1625,7 @@ class ChatWindow(Gtk.Window):
         else:
             self.move(nx, ny)
         if not self.expanded and self.app.bubble.get_visible():
-            self.app.bubble.reposition(pet.rect(), wa)
+            self.app.bubble.reposition(pet.rect(), wa, above_chat=True)
 
     def open_rename_dialog(self) -> None:
         self.app.prompt_rename()
@@ -1941,7 +1952,7 @@ class ChatWindow(Gtk.Window):
         label.set_xalign(0)
         label.set_line_wrap(True)
         label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        label.set_max_width_chars(31)
+        label.set_max_width_chars(56)
         label.set_selectable(True)
         ctx = label.get_style_context()
         ctx.add_class("cp-message")
@@ -3191,6 +3202,8 @@ class CarlyPetApp:
 
     def _show_reply(self, text: str, failed: bool) -> None:
         self._show_bubble(text, failed=failed, seconds=15.0, on_dismiss=self._on_notice_done)
+        if self.chat.get_visible():
+            self.chat.reposition_near_pet()
 
     def _show_bubble(self, text: str, failed: bool, seconds: float | None,
                      on_dismiss: Callable[[], None] | None = None) -> None:
@@ -3360,15 +3373,21 @@ class CarlyPetApp:
         if self._opening_tern:
             return
         self._opening_tern = True
+        presentation = self.chat.presentation_id
 
         def _done(ok: bool, payload: Any) -> None:
             self._opening_tern = False
+            if presentation != self.chat.presentation_id:
+                return
             if self.chat.get_visible():
-                self.chat.show_action_result(ok, payload, "open")
+                if ok and payload == "sent" and not (self.chat.voice_pending or self.chat._voice_active or self.chat.capturing):
+                    self.chat.hide_panel()
+                else:
+                    self.chat.show_action_result(ok, payload, "open")
             elif self.pet_win.get_visible() and not (ok and payload == "sent"):
                 msg = payload if isinstance(payload, str) and payload else "Could not open Tern."
                 self._show_bubble(msg, failed=True, seconds=5.0)
-        self.worker.submit(lambda t: t.open(), _done)
+        self.worker.submit(lambda t: t.open_conversation(), _done)
 
     # -- persistence & lifecycle --------------------------------------------
 

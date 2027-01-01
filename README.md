@@ -18,6 +18,10 @@ At rest, your pet faces toward the center of each display: right on the left hal
 
 **Head pats:** On macOS and Linux, move the pointer back and forth across your pet’s head without clicking. Your pet dips and a little pixel heart floats up. Pats stay on your device and don’t send a message.
 
+## Longer conversations
+
+Click the recent reply or the arrow to expand quick chat into a larger reading window with up to 30 recent exchanges. **Open in Tern** brings up the conversation in a Carly block, reusing one on the current tab when available. The pet and Tern share the conversation, not unsent drafts: text and images you haven’t sent stay with your pet.
+
 ## Attach a screenshot
 
 Press **Control + .** (period) on Mac or **Ctrl + .** on X11 with `python-xlib` and `maim` installed. Drag to select a region. Your pet opens chat with the screenshot attached to your draft, ready for a caption. Nothing is sent until you press Enter. Press **Esc** to cancel, or use **Take Screenshot…** in the pet menu if the shortcut is taken. macOS may ask for Screen Recording permission.

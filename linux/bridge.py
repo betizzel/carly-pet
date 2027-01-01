@@ -254,6 +254,27 @@ class Tern:
             return "sent"
         return "Could not open Carly in Tern. Make sure a desktop Tern window is running."
 
+    def open_conversation(self) -> str:
+        # Reuse a block on this tab. Creating a block is not starting a new conversation.
+        def focused_pane() -> int | None:
+            rc, out = self._ctl(["state"])
+            state = _json_reply(out)
+            pane = state.get("focused") if not rc and state and state.get("ok") is True else None
+            return pane.get("id") if isinstance(pane, dict) else None
+
+        pane = focused_pane()
+        rc, out = self._ctl(["tree", ".tn-cy-block .cb-editor"])
+        result = _json_reply(out)
+        error = "Could not open the Carly block. Check that Tern is running."
+        if (rc or not result or result.get("ok") is not True or not isinstance(result.get("count"), int)
+                or pane is None or focused_pane() != pane):
+            return error
+        if not result["count"] and not self._accepted(*self._ctl(["plugins", "run", "new_carly_block"])):
+            return error
+        if not self._accepted(*self._ctl(["click", '".tn-cy-block .cb-input"'])):
+            return error
+        return "sent"
+
     def end_pet_voice(self) -> str:
         # Runs on the same worker as Start, including when chat closes mid-start.
         return self.voice(False) if self._started_voice else "sent"

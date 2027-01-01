@@ -18,11 +18,14 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     private let openRecent = NSButton()
     private var skin = ""
     private(set) var expanded = false
+    private(set) var presentationID = 0
     var progressAbove = false {
         didSet { if oldValue != progressAbove && !expanded { arrange() } }
     }
     private var idleTimer: Timer?
-    private var screenHeight: CGFloat = 760
+    private var screenSize = NSSize(width: 620, height: 840)
+    private let openButton = NSButton()
+    var onOpenConversation: (() -> Void)?
     var onLayout: (() -> Void)?
     private let voiceButton = NSButton()
     private let voiceQueue = DispatchQueue(label: "io.github.betizzel.carly-pet.voice", qos: .userInitiated)
@@ -146,6 +149,13 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         icon(voiceButton, "waveform", "Start voice chat", #selector(toggleVoice), size: 16)
         icon(micButton, "mic", "Start voice chat", #selector(toggleVoice), size: 14)
         icon(expandButton, "chevron.down", "Expand conversation", #selector(toggleExpanded), size: 14)
+        icon(openButton, "arrow.up.right.square", "Open this conversation in a Carly block in Tern",
+             #selector(openConversation), size: 14)
+        openButton.title = "Open in Tern"
+        openButton.font = .systemFont(ofSize: 13, weight: .medium)
+        openButton.wantsLayer = true
+        openButton.layer?.cornerRadius = 16
+        openButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
         icon(sendButton, "arrow.up", "Send (Return)", #selector(send), size: 15)
         sendButton.wantsLayer = true
         sendButton.layer?.cornerRadius = 13
@@ -168,7 +178,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         nameButton.title = petName
         input.setAccessibilityLabel("Message \(petName)")
         let w = min(206, ceil((petName as NSString).size(withAttributes: [.font: nameButton.font!]).width) + 24)
-        nameButton.frame = NSRect(x: (340 - w) / 2, y: frame.height - 68, width: w, height: 28)
+        nameButton.frame = NSRect(x: (frame.width - w) / 2, y: frame.height - 68, width: w, height: 28)
         refreshSummary()
     }
 
@@ -193,46 +203,55 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: attachButton.bounds.maxY), in: attachButton)
     }
 
+    @objc private func openConversation() { onOpenConversation?() }
+
+    func conversationOpened() {
+        if !voicePending && voicePhase == nil && !capturing && attachedSheet == nil { dismiss() }
+    }
+
     @objc private func toggleExpanded() {
         expanded.toggle()
         arrange()
+        if expanded { dialogue.scrollToEnd(in: scroll) }
         syncIdleTimer(activity: true)
         makeFirstResponder(input)
     }
 
     private func arrange() {
         let extra: CGFloat = strip.images.isEmpty ? 0 : 62
-        let h = expanded ? min(640, screenHeight - 20) : (progressAbove ? 54 : 110) + extra
-        setContentSize(NSSize(width: 340, height: h))
-        for view in [background, scroll, nameButton, portrait, micButton] { view.isHidden = !expanded }
+        let width: CGFloat = expanded ? min(600, screenSize.width - 20) : 340
+        let h = expanded ? min(820, screenSize.height - 20) : (progressAbove ? 54 : 110) + extra
+        setContentSize(NSSize(width: width, height: h))
+        for view in [background, scroll, nameButton, portrait, micButton, openButton] { view.isHidden = !expanded }
         for view in [recent, recentTitle, recentDetail, openRecent, clock] { view.isHidden = expanded || progressAbove }
-        background.frame = NSRect(x: 0, y: 0, width: 340, height: h)
+        background.frame = NSRect(x: 0, y: 0, width: width, height: h)
+        openButton.imagePosition = width < 408 ? .imageOnly : .imageRight
+        openButton.frame = NSRect(x: 54, y: h - 44, width: width < 408 ? 36 : 124, height: 32)
         recent.frame = NSRect(x: 0, y: 0, width: 340, height: 56)
         openRecent.frame = recent.frame
         let y: CGFloat = expanded ? 10 : h - 42
         let x: CGFloat = expanded ? 10 : 0
-        let w: CGFloat = expanded ? 320 : 242
+        let w: CGFloat = expanded ? width - 20 : 242
         let height: CGFloat = expanded ? 38 : 42
         composer.frame = NSRect(x: x, y: y, width: w, height: height)
         attachButton.frame = NSRect(x: x + 3, y: composer.frame.midY - 16, width: 32, height: 32)
         input.frame = NSRect(x: x + 36, y: composer.frame.midY - 10.5, width: w - (expanded ? 104 : 74), height: 21)
         sendButton.frame = NSRect(x: x + w - 32, y: composer.frame.midY - 13, width: 26, height: 26)
         micButton.frame = NSRect(x: x + w - 68, y: composer.frame.midY - 15, width: 30, height: 30)
-        voiceGlass.frame = expanded ? NSRect(x: 294, y: h - 46, width: 36, height: 36) : NSRect(x: 250, y: y, width: 42, height: 42)
+        voiceGlass.frame = expanded ? NSRect(x: width - 46, y: h - 46, width: 36, height: 36) : NSRect(x: 250, y: y, width: 42, height: 42)
         expandGlass.frame = expanded ? NSRect(x: 10, y: h - 46, width: 36, height: 36) : NSRect(x: 298, y: y, width: 42, height: 42)
         voiceButton.frame = voiceGlass.frame
         expandButton.frame = expandGlass.frame
         expandButton.toolTip = expanded ? "Back to quick chat" : "Expand conversation"
-        portrait.frame = NSRect(x: 152, y: h - 43, width: 36, height: 38)
-        status.frame = NSRect(x: 14, y: h - 86, width: 312, height: 16)
+        portrait.frame = NSRect(x: width / 2 - 18, y: h - 43, width: 36, height: 38)
+        status.frame = NSRect(x: 14, y: h - 86, width: width - 28, height: 16)
         strip.setFrameOrigin(NSPoint(x: 6, y: expanded ? 55 : (progressAbove ? 5 : 61)))
         let bottom: CGFloat = 57 + extra
-        scroll.frame = NSRect(x: 12, y: bottom, width: 316, height: max(1, h - bottom - 88))
+        scroll.frame = NSRect(x: 12, y: bottom, width: width - 24, height: max(1, h - bottom - 88))
         updateName()
         updateVoiceIcons()
         if expanded {
             dialogue.display(displayed ?? [], greeting: greeting, in: scroll)
-            dialogue.scrollToEnd(in: scroll)
         }
         if isVisible { onLayout?() }
     }
@@ -395,12 +414,13 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     }
 
     func place(under pet: NSPanel, anchor: CGPoint, on screen: NSRect) {
-        if screenHeight != screen.height {
-            screenHeight = screen.height
-            if expanded { arrange(); return }
+        if screenSize != screen.size {
+            screenSize = screen.size
+            if expanded { arrange() }
         }
-        let x = min(max(anchor.x + pet.frame.width / 2, screen.minX + 176), screen.maxX - 176)
-        let y = min(max(anchor.y, screen.minY + frame.height + 10), screen.maxY - pet.frame.height - 116)
+        let inset = frame.width / 2 + 6
+        let x = min(max(anchor.x + pet.frame.width / 2, screen.minX + inset), screen.maxX - inset)
+        let y = max(screen.minY + frame.height + 10, min(anchor.y, screen.maxY - pet.frame.height - 172))
         pet.ignoresMouseEvents = expanded
         pet.alphaValue = (capturing || expanded) ? 0 : 1
         if !expanded { pet.setFrameOrigin(NSPoint(x: x - pet.frame.width / 2, y: y)) }
@@ -410,6 +430,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     }
 
     func present() {
+        presentationID += 1
         if !isVisible {
             ready = false
             showStatus(sending ? "Sending…" : "Connecting to Tern…")

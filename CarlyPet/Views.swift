@@ -225,10 +225,10 @@ final class BubbleView: NSView {
         let font = NSFont.systemFont(ofSize: 13)
         label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: PetTheme.ink,
                                                                .paragraphStyle: style])
-        let measure = label.boundingRect(with: NSSize(width: 218, height: CGFloat.greatestFiniteMagnitude),
+        let measure = label.boundingRect(with: NSSize(width: 312, height: CGFloat.greatestFiniteMagnitude),
                                          options: [.usesLineFragmentOrigin, .usesFontLeading])
-        let w = min(218, max(94, ceil(measure.width) + 2, ceil(speaker.size().width) + 26))
-        let h = min(55, ceil(measure.height) + 2)
+        let w = min(312, max(94, ceil(measure.width) + 2, ceil(speaker.size().width) + 26))
+        let h = min(110, ceil(measure.height) + 2)
         super.init(frame: NSRect(x: 0, y: 0, width: w + 28, height: h + 56))
         tip = bounds.midX
     }

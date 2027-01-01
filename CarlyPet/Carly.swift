@@ -44,7 +44,7 @@ struct Observation {
             return phase.isEmpty ? "connecting" : phase
         }
         hasDraft = !(carly["field"] as? String ?? "").isEmpty || !(carly["attachments"] as? [Any] ?? []).isEmpty
-        conversation = includeChat ? turns.suffix(8).compactMap {
+        conversation = includeChat ? turns.suffix(30).compactMap {
             $0["past"] as? Bool == true ? nil : Exchange($0)
         } : nil
         let tasks = carly["tasks"] as? [[String: Any]] ?? []
@@ -167,6 +167,22 @@ struct Tern {
     }
 
     func openCarly() -> Bool { accepted(control(["carly", "open"])) }
+
+    func openConversation() -> Bool {
+        // The block shares Carly's history but has its own draft. Never start a new conversation.
+        func focusedPane() -> Int? {
+            guard let data = control(["state"]),
+                  let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let pane = state["focused"] as? [String: Any] else { return nil }
+            return pane["id"] as? Int
+        }
+        guard let pane = focusedPane(), let data = control(["tree", ".tn-cy-block .cb-editor"]),
+              let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              result["ok"] as? Bool == true, let count = result["count"] as? Int,
+              focusedPane() == pane else { return false }
+        if count == 0, !accepted(control(["plugins", "run", "new_carly_block"])) { return false }
+        return accepted(control(["click", "\".tn-cy-block .cb-input\""]))
+    }
 
     // Only touched on the serial voice queue. Don't claim an existing Tern
     // session, even if it began while our Start was queued.

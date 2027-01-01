@@ -5,6 +5,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private let tern: Tern
     private var chat: ChatPanel?
+    private var openingConversation = false
     private var visibilityShortcut: PetShortcut?
     private var snapshotShortcut: PetShortcut?
     private var chatAnchor = CGPoint.zero
@@ -154,10 +155,11 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let view = bubble.contentView as? BubbleView else { return }
         let x = min(max(panel.frame.midX - bubble.frame.width / 2, visible.minX + 4),
                     visible.maxX - bubble.frame.width - 4)
-        let above = panel.frame.maxY + bubble.frame.height <= visible.maxY
+        let above = chat?.isVisible == true || panel.frame.maxY + bubble.frame.height <= visible.maxY
         view.above = above
         view.tip = panel.frame.midX - x
-        bubble.setFrameOrigin(NSPoint(x: x, y: above ? panel.frame.maxY : panel.frame.minY - bubble.frame.height))
+        let y = above ? min(panel.frame.maxY, visible.maxY - bubble.frame.height) : panel.frame.minY - bubble.frame.height
+        bubble.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
     private func showPet() {
@@ -387,6 +389,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let window = ChatPanel(tern: tern, name: petName)
         chat = window
         window.onReveal = { [weak self] in self?.openChat() }
+        window.onOpenConversation = { [weak self] in self?.openCarly() }
         window.onRename = { [weak self] name in
             guard let self else { return }
             self.defaults.set(name, forKey: "petName")
@@ -444,23 +447,33 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openCarly() {
-        chat?.dismiss()
-        let returning = expiry != nil || pending != nil
-        stopMotion()
-        pending = nil
-        dismiss()
-        resumeMotion(returning: returning)
+        guard !openingConversation else { return }
+        openingConversation = true
+        let presentation = chat?.presentationID
         DispatchQueue.global(qos: .userInitiated).async { [weak self, tern] in
-            let opened = tern.openCarly()
+            let opened = tern.openConversation()
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.panel.isVisible else { return }
+                guard let self else { return }
+                self.openingConversation = false
+                guard self.panel.isVisible, self.chat?.presentationID == presentation else { return }
                 if opened {
+                    self.chat?.conversationOpened()
+                    if self.pending != nil || self.expiry != nil {
+                        self.stopMotion()
+                        self.pending = nil
+                        self.finishNotice()
+                    }
                     NSWorkspace.shared.runningApplications.first {
                         $0.bundleURL?.lastPathComponent == "Tern.app"
                     }?.activate(options: [])
-                } else if self.chat?.isVisible != true && self.pending == nil && self.expiry == nil && self.pet.pose != .working {
+                } else if let chat = self.chat, chat.isVisible, chat.attachedSheet == nil {
+                    let alert = NSAlert()
+                    alert.messageText = "Couldn’t open the Carly block"
+                    alert.informativeText = "Check that Tern is running. Your draft is still here."
+                    alert.beginSheetModal(for: chat)
+                } else if self.pending == nil && self.expiry == nil && self.pet.pose != .working {
                     self.stopMotion()
-                    self.notify("Open Tern, then click me to ask \(self.petName).", failed: true, seconds: 8)
+                    self.notify("Open Tern, then try again.", failed: true, seconds: 8)
                 }
             }
         }
