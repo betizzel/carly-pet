@@ -12,7 +12,7 @@ Pick a pet, drag it to a favorite corner and click to chat. Ask about a screensh
 
 While Carly works, a bubble above your pet shows progress, including completed steps when available. Reply bubbles stay up for 15 seconds, even if quick chat automatically hides after a minute without input. Click your pet to resume with your draft and images intact. Expanded chat and active voice sessions stay open.
 
-At rest, your pet faces toward the center of each display: right on the left half, left on the right half. Walking, dragging and directional glances still use their own poses.
+At rest, your pet faces toward the center of each display: right on the left half, left on the right half. When a sheet loads, the app compares its idle frames with the run-right and run-left rows to estimate which way the artwork faces. If the poses are too similar to tell, it assumes right-facing art. Walking, dragging and directional glances still use their own poses.
 
 **Wander & rest** keeps walks near your chosen side of the screen, leaving the middle third clear unless you drag your pet there. Your pet leaves space around the pointer and pauses if you move into its path. This protects likely typing areas without reading what you type or tracking the text caret. Pointer tracking works on Mac, X11 and Hyprland; other Wayland desktops may only report the pointer over the pet.
 

@@ -447,6 +447,27 @@ def pose_duration(pose: str, frame: int) -> float:
     return 0.105
 
 
+def _add_asymmetry(cell: Image.Image, profile: list[int]) -> None:
+    # Premultiplied channels ignore any color hidden under transparent pixels.
+    thumb = cell.resize((24, 26), Image.Resampling.BOX).convert("RGBa")
+    left = thumb.crop((0, 0, 12, 26)).tobytes()
+    right = ImageOps.mirror(thumb.crop((12, 0, 24, 26))).tobytes()
+    for i, (a, b) in enumerate(zip(left, right)):
+        profile[i] += a - b
+
+
+def _faces_left(profiles: list[list[int]], rows: dict[str, list[cairo.ImageSurface]]) -> bool:
+    # Compare the average idle pose to the difference between the two travel
+    # directions. Only reverse the right-facing default for a clear match.
+    ni, nr, nl = len(rows["idle"]), len(rows["right"]), len(rows["left"])
+    normal = flipped = 0.0
+    for idle, right, left in zip(*profiles):
+        direction = (right / nr - left / nl) / 2
+        normal += (idle / ni - direction) ** 2
+        flipped += (idle / ni + direction) ** 2
+    return flipped < normal * 0.8
+
+
 class SpriteSheet:
     """Decodes an 8-column atlas with 96×104 (or 192×208) cells into Cairo surfaces."""
 
@@ -473,6 +494,7 @@ class SpriteSheet:
 
         compact = rows_count == 6
         directional = rows_count == 11
+        profiles = [[0] * (12 * 26 * 4) for _ in range(3)]
 
         def cells(row: int, count: int = 8, strip: Image.Image | None = None) -> list[cairo.ImageSurface]:
             source = strip if strip is not None else image
@@ -482,6 +504,8 @@ class SpriteSheet:
                 # Transparent padding in a short animation is skipped, never compacted over time.
                 if cell.getchannel("A").getextrema()[1] == 0:
                     continue
+                if strip is None and row < 3:
+                    _add_asymmetry(cell, profiles[row])
                 cell_surf = pil_to_surface(cell)
                 if (cw, ch) == (96, 104):
                     frames.append(cell_surf)
@@ -504,6 +528,7 @@ class SpriteSheet:
                 raise ValueError(f"{pet.name} is missing its {pose} animation row.")
             self.rows[pose] = frames
 
+        self.faces_left = _faces_left(profiles, self.rows)
         directions = cells(9) + cells(10) if directional else []
         self.looks: list[cairo.ImageSurface] = directions if len(directions) == 16 else []
 
@@ -2214,7 +2239,7 @@ class PetWindow(Gtk.Window):
             monitor = self.get_display().get_monitor_at_point(cx, cy)
             if monitor is not None:
                 screen = monitor.get_geometry()
-                if cx > screen.x + screen.width / 2:
+                if (cx > screen.x + screen.width / 2) != self.sheet.faces_left:
                     cr.translate(self.width, 0)
                     cr.scale(-1, 1)
         dip = 0.0

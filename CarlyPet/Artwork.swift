@@ -86,6 +86,7 @@ struct Pet {
 
 final class SpriteSheet {
     let pet: Pet
+    let facesLeft: Bool
     private let rows: [[NSImage]]
     private let looks: [NSImage]
     let seated: [NSImage]
@@ -117,6 +118,21 @@ final class SpriteSheet {
                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let bounds = CGRect(x: 0, y: 0, width: 24, height: 26)
         probe.setBlendMode(.copy)
+        // Compare horizontal asymmetry, not absolute color. Reuse the premultiplied
+        // thumbnails already drawn to skip blank cells in each animation strip.
+        var profiles = Array(repeating: [Double](repeating: 0, count: 12 * 26 * 4), count: 3)
+        func accumulate(_ pixels: UnsafePointer<UInt8>, into profile: inout [Double]) {
+            var i = 0
+            for y in 0..<26 {
+                for x in 0..<12 {
+                    let a = (24 * y + x) * 4, b = (24 * y + 23 - x) * 4
+                    for channel in 0..<4 {
+                        profile[i] += Double(pixels[a + channel]) - Double(pixels[b + channel])
+                        i += 1
+                    }
+                }
+            }
+        }
         func cells(_ row: Int, count: Int = 8, strip: CGImage? = nil) -> [NSImage] {
             var frames = [NSImage]()
             for column in 0..<count {
@@ -126,6 +142,7 @@ final class SpriteSheet {
                 probe.draw(cell, in: bounds)
                 let pixels = probe.data!.assumingMemoryBound(to: UInt8.self)
                 guard stride(from: 3, to: 24 * 26 * 4, by: 4).contains(where: { pixels[$0] > 0 }) else { continue }
+                if strip == nil && row < 3 { accumulate(pixels, into: &profiles[row]) }
                 frames.append(NSImage(cgImage: cell, size: NSSize(width: 96, height: 104)))
             }
             return frames
@@ -140,6 +157,19 @@ final class SpriteSheet {
             guard !frames.isEmpty else { return nil }
             rows.append(frames)
         }
+        // Rows 0, 1, 2 are idle, right and left in every supported layout.
+        // Require a clear improvement before reversing the right-facing default.
+        var normal = 0.0, flipped = 0.0
+        for i in profiles[0].indices {
+            let idle = profiles[0][i] / Double(rows[0].count)
+            let right = profiles[1][i] / Double(rows[1].count)
+            let left = profiles[2][i] / Double(rows[2].count)
+            let direction = (right - left) / 2
+            normal += (idle - direction) * (idle - direction)
+            flipped += (idle + direction) * (idle + direction)
+        }
+        facesLeft = flipped < normal * 0.8
+
         // Never shift angles by compacting a partially populated direction row.
         let directions = directional ? cells(9) + cells(10) : []
         self.looks = directions.count == 16 ? directions : []

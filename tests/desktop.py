@@ -7,9 +7,38 @@ import sys
 import tempfile
 import time
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'linux'))
+
+
+def check_facing(pet, app, home):
+    # Same silhouette in either direction: only the colored eye gives it away.
+    right = Image.new('RGBA', (96, 104))
+    right.paste('orange', (16, 12, 80, 92))
+    right.paste('black', (56, 24, 72, 40))
+    left = ImageOps.mirror(right)
+    path = home / 'custom.png'
+    spec = pet.PetSpec(id='custom', name='Custom', path=path)
+    screen = app.pet_win.get_display().get_primary_monitor() or app.pet_win.get_display().get_monitor(0)
+    bounds = screen.get_geometry()
+    for idle, run_left in ((right, left), (left, left), (right, right)):
+        sheet = Image.new('RGBA', (768, 624))
+        for row, cell in enumerate((idle, right, run_left, idle, idle, idle)):
+            sheet.paste(cell, (0, row * 104))
+        # Unequal row lengths and transparent padding are valid.
+        sheet.paste(right, (96, 104))
+        sheet.save(path)
+        win = pet.PetWindow(app, pet.SpriteSheet(spec))
+        try:
+            win.apply_scale(1)
+            for x, expected in ((bounds.x, right), (bounds.x + bounds.width - 96, left)):
+                win.set_position_xy(x, bounds.y)
+                surface = pet.cairo.ImageSurface(pet.cairo.FORMAT_ARGB32, 96, 104)
+                win._on_draw(win, pet.cairo.Context(surface))
+                assert bytes(surface.get_data()) == expected.tobytes('raw', 'BGRa')
+        finally:
+            win.destroy()
 
 
 def exercise(home):
@@ -59,6 +88,7 @@ def exercise(home):
         # Drive observations directly; no scheduled poll should replace them.
         pet.GLib.source_remove(app._poll_id)
         app._poll_id = None
+        check_facing(pet, app, home)
         (px, _), area = app.pointer_info()
         x = area.x + 20 if px > area.mid_x else area.right - app.pet_win.width - 20
         app.pet_win.set_position_xy(x, area.mid_y)
