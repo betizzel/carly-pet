@@ -307,8 +307,11 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showProgress()
         case let .result(failed, preview):
             if chat?.isVisible == true {
-                pet.show(failed ? .error : .celebrate)
-                if previews && !preview.isEmpty { speak(preview, failed: failed, seconds: 7) }
+                if previews, !preview.isEmpty, panel.alphaValue > 0 {
+                    notify(preview, failed: failed)
+                } else {
+                    pet.show(failed ? .error : .celebrate)
+                }
                 return
             }
             pet.show(.idle)
@@ -342,18 +345,18 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // Speech never starts a delivery, changes a pose or resets a resting timer.
-    private func speak(_ text: String, failed: Bool = false, seconds: TimeInterval) {
+    private func speak(_ text: String, seconds: TimeInterval) {
         guard expiry == nil, panel.alphaValue > 0 else { return }
         speechTimer?.invalidate()
-        showBubble(text, failed: failed)
+        showBubble(text, failed: false)
         speechTimer = Timer.scheduledTimer(timeInterval: seconds, target: self, selector: #selector(dismiss),
                                            userInfo: nil, repeats: false)
     }
 
-    private func notify(_ text: String, failed: Bool) {
+    private func notify(_ text: String, failed: Bool, seconds: TimeInterval = 15) {
         pet.show(failed ? .error : .celebrate)
         showBubble(text, failed: failed)
-        expiry = Timer.scheduledTimer(timeInterval: 8, target: self, selector: #selector(finishNotice),
+        expiry = Timer.scheduledTimer(timeInterval: seconds, target: self, selector: #selector(finishNotice),
                                       userInfo: nil, repeats: false)
     }
 
@@ -398,11 +401,12 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.panel.alphaValue = (capturing || self.chat?.expanded == true) ? 0 : 1
             if capturing { self.dismiss() } else { self.showProgress() }
         }
-        window.onDismiss = { [weak self] in
+        window.onDismiss = { [weak self] timedOut in
             guard let self else { return }
             self.panel.ignoresMouseEvents = false
             self.panel.alphaValue = 1
             self.panel.setFrameOrigin(self.chatAnchor)
+            if timedOut, self.expiry != nil { self.positionWindows(); return }
             self.dismiss()
             guard self.pet.pose != .working else { self.showProgress(); return }
             self.pet.show(.idle)
@@ -440,7 +444,7 @@ final class CarlyPetApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }?.activate(options: [])
                 } else if self.chat?.isVisible != true && self.pending == nil && self.expiry == nil && self.pet.pose != .working {
                     self.stopMotion()
-                    self.notify("Open Tern, then click me to ask \(self.petName).", failed: true)
+                    self.notify("Open Tern, then click me to ask \(self.petName).", failed: true, seconds: 8)
                 }
             }
         }

@@ -47,7 +47,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
     private var sending = false
     private var ready = false
     private var unconfirmed = false
-    var onDismiss: (() -> Void)?
+    var onDismiss: ((_ timedOut: Bool) -> Void)?
     var onSubmit: (() -> Void)?
     override var canBecomeKey: Bool { true }
 
@@ -424,7 +424,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
 
     @objc private func idleExpired() {
         idleTimer = nil
-        if attachedSheet == nil { dismiss() } else { syncIdleTimer() }
+        if attachedSheet == nil { dismiss(timedOut: true) } else { syncIdleTimer() }
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -435,7 +435,9 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         super.sendEvent(event)
     }
 
-    @objc func dismiss() {
+    @objc func dismiss() { dismiss(timedOut: false) }
+
+    private func dismiss(timedOut: Bool) {
         guard isVisible else { return }
         idleTimer?.invalidate()
         idleTimer = nil
@@ -446,7 +448,7 @@ final class ChatPanel: NSPanel, NSTextFieldDelegate {
         dialogue.subviews.forEach { $0.removeFromSuperview() }
         expanded = false
         arrange()
-        onDismiss?()
+        onDismiss?(timedOut)
     }
 
     override func cancelOperation(_ sender: Any?) { dismiss() }

@@ -143,18 +143,23 @@ final class PetView: NSView {
         NSColor.clear.setFill()
         bounds.fill(using: .copy)
         NSGraphicsContext.current?.imageInterpolation = .none
-        let image: NSImage
-        if current == .idle, case .look(let angle) = motion, let look = sheet.look(angle) {
-            image = look
-        } else {
-            image = frames[index]
-        }
-        guard heartTimer != nil else { image.draw(in: bounds); return }
-        // A little nod, independent of the pose, animation frames and reply state.
-        let t = min(1, (ProcessInfo.processInfo.systemUptime - heartStart) / Self.patDuration)
+        let t = heartTimer == nil ? 0 : min(1, (ProcessInfo.processInfo.systemUptime - heartStart) / Self.patDuration)
         var rect = bounds
-        rect.size.height *= 1 - 0.055 * sin(min(1, t * 4) * .pi)
-        image.draw(in: rect)
+        if heartTimer != nil { rect.size.height *= 1 - 0.055 * sin(min(1, t * 4) * .pi) }
+        if current == .idle, case .look(let angle) = motion, let look = sheet.look(angle) {
+            look.draw(in: rect)
+        } else if current != .left, current != .right, let window, let screen = window.screen,
+                  window.frame.midX < screen.frame.midX, let context = NSGraphicsContext.current?.cgContext {
+            // Stationary art faces right. Mirror only the sprite, never the heart or a travel frame.
+            context.saveGState()
+            context.translateBy(x: bounds.width, y: 0)
+            context.scaleBy(x: -1, y: 1)
+            frames[index].draw(in: rect)
+            context.restoreGState()
+        } else {
+            frames[index].draw(in: rect)
+        }
+        guard heartTimer != nil else { return }
         let pixel = max(2, (bounds.width / 48).rounded())
         let x = (bounds.width * 0.83 - 3.5 * pixel).rounded()
         let y = (bounds.height * (0.74 + 0.10 * t)).rounded()

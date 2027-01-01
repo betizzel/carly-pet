@@ -1478,7 +1478,7 @@ class ChatWindow(Gtk.Window):
 
     def _idle_expired(self, *_args: Any) -> bool:
         self._idle_source = None
-        self.hide_panel()
+        self.hide_panel(timed_out=True)
         return False
 
     def show_panel(self) -> None:
@@ -1495,7 +1495,7 @@ class ChatWindow(Gtk.Window):
         if self.get_visible() and not self._focus_when_ready:
             self.entry.grab_focus_without_selecting()
 
-    def hide_panel(self) -> None:
+    def hide_panel(self, *, timed_out: bool = False) -> None:
         if self.get_visible():
             self._finish_header_drag()
             self.hide()
@@ -1508,7 +1508,7 @@ class ChatWindow(Gtk.Window):
             for child in self.messages_box.get_children():
                 self.messages_box.remove(child)
             self.update_state(None, "offline")
-            self.app.on_chat_hidden()
+            self.app.on_chat_hidden(timed_out)
 
     def _show_pet(self, visible: bool) -> None:
         # Keep the pet mapped: polling and the visibility shortcut depend on it.
@@ -2198,7 +2198,8 @@ class PetWindow(Gtk.Window):
 
         cur = self._effective_pose()
         surf: cairo.ImageSurface
-        if cur == "idle" and self.motion_cue.startswith(CUE_LOOK_PREFIX) and self.sheet.looks:
+        looking = cur == "idle" and self.motion_cue.startswith(CUE_LOOK_PREFIX) and self.sheet.looks
+        if looking:
             try:
                 angle = int(self.motion_cue[len(CUE_LOOK_PREFIX):])
                 surf = self.sheet.looks[angle % 16]
@@ -2208,6 +2209,14 @@ class PetWindow(Gtk.Window):
             frames = self._frames()
             surf = frames[self.frame_index % len(frames)]
         cr.save()
+        if not looking and cur not in ("left", "right"):
+            cx, cy = self.pos_x + self.width // 2, self.pos_y + self.height // 2
+            monitor = self.get_display().get_monitor_at_point(cx, cy)
+            if monitor is not None:
+                screen = monitor.get_geometry()
+                if cx < screen.x + screen.width / 2:
+                    cr.translate(self.width, 0)
+                    cr.scale(-1, 1)
         dip = 0.0
         if self._heart_id is not None:
             t = min(1.0, (time.monotonic() - self._heart_start) / self.PAT_DURATION)
@@ -2612,7 +2621,6 @@ class CarlyPetApp:
         self.progress: str | None = None
 
         self.pending_result: tuple[bool, str] | None = None
-        self.notice_active = False
 
         self._poll_id: int | None = None
         self.poll_in_flight = False
@@ -2834,17 +2842,19 @@ class CarlyPetApp:
         self._sync_pet_tooltip()
         self.stop_motion(dismiss=True)
         self.pending_result = None
-        self.notice_active = False
         self.bubble.dismiss()
         if not self.current_working:
             self.pet_win.set_pose("idle")
         self.chat.show_panel()
         self.request_poll(force=True)
 
-    def on_chat_hidden(self) -> None:
+    def on_chat_hidden(self, timed_out: bool) -> None:
         if self.shutting_down:
             return
         self.worker.submit(lambda t: t.end_pet_voice(), self._on_voice_closed)
+        if timed_out and self.notice_active:
+            self.on_pet_moved()
+            return
         self.bubble.dismiss()
         self.show_progress()
         self.resume_motion(returning=False)
@@ -2873,6 +2883,10 @@ class CarlyPetApp:
         self.pet_win.move_cue(CUE_REST)
         if dismiss:
             self.bubble.dismiss()
+
+    @property
+    def notice_active(self) -> bool:
+        return self.bubble.on_dismiss is not None
 
     def motion_paused(self) -> bool:
         return (
@@ -2948,7 +2962,6 @@ class CarlyPetApp:
     def on_pet_drag_started(self) -> None:
         self.stop_motion(dismiss=True)
         self.pending_result = None
-        self.notice_active = False
 
     def on_pet_drag_finished(self, pos: tuple[float, float]) -> None:
         self.home = (float(pos[0]), float(pos[1]))
@@ -3036,7 +3049,6 @@ class CarlyPetApp:
     def _handle_turn_event(self, event: tuple) -> None:
         kind = event[0]
         self.stop_motion(dismiss=True)
-        self.notice_active = False
         self.pending_result = None
         if kind == "working":
             self.pet_win.set_pose("working")
@@ -3048,7 +3060,7 @@ class CarlyPetApp:
             if self.chat.get_visible():
                 self.pet_win.set_pose("error" if failed else "celebrate")
                 if not self.chat.expanded and self.settings["show_previews"] and preview:
-                    self._show_bubble(preview, failed=failed, seconds=7.0)
+                    self._show_reply(preview, failed)
                 return
             self.pending_result = (failed, preview)
             if self.settings["movement"] == "stay":
@@ -3070,8 +3082,10 @@ class CarlyPetApp:
         else:
             text = f"Reply ready. Click to open {self.pet_name}."
         self.pet_win.set_pose("error" if failed else "celebrate")
-        self.notice_active = True
-        self._show_bubble(text, failed=failed, seconds=8.0, on_dismiss=self._on_notice_done)
+        self._show_reply(text, failed)
+
+    def _show_reply(self, text: str, failed: bool) -> None:
+        self._show_bubble(text, failed=failed, seconds=15.0, on_dismiss=self._on_notice_done)
 
     def _show_bubble(self, text: str, failed: bool, seconds: float | None,
                      on_dismiss: Callable[[], None] | None = None) -> None:
@@ -3080,7 +3094,6 @@ class CarlyPetApp:
         self.bubble.show_text(text, self.pet_name, rect, area, failed, seconds, on_dismiss)
 
     def _on_notice_done(self) -> None:
-        self.notice_active = False
         if self.pet_win.pose not in ("working",):
             self.pet_win.set_pose("working" if self.current_working else "idle")
         self.resume_motion(returning=True)
@@ -3226,7 +3239,6 @@ class CarlyPetApp:
         self.stop_motion(dismiss=True)
         self.pet_win.stop_animations()
         self.pending_result = None
-        self.notice_active = False
         self.monitor = TurnMonitor()
         self.progress = None
 

@@ -10,7 +10,9 @@ Pick a pet, drag it to a favorite corner and click to chat. Ask about a screensh
 
 **Bring your own Tern.** The pets work offline. For chat, open a desktop Tern window with Carly configured. Carly Pet uses that conversation, account and model, not a separate AI service. Tested with Tern 1.0.7. Voice and image support depend on your Tern setup. This is an independent project, not an official Stencil app.
 
-While Carly works, a bubble above your pet shows progress, including completed steps when available. Quick chat hides after one minute without input. Click your pet to resume with your draft and images intact. Expanded chat and active voice sessions stay open.
+While Carly works, a bubble above your pet shows progress, including completed steps when available. Reply bubbles stay up for 15 seconds, even if quick chat automatically hides after a minute without input. Click your pet to resume with your draft and images intact. Expanded chat and active voice sessions stay open.
+
+At rest, your pet faces left on the left half of each display and right on the right half. Walking, dragging and directional glances still use their own poses.
 
 **Wander & rest** keeps walks near your chosen side of the screen, leaving the middle third clear unless you drag your pet there. Your pet leaves space around the pointer and pauses if you move into its path. This protects likely typing areas without reading what you type or tracking the text caret. Pointer tracking works on Mac, X11 and Hyprland; other Wayland desktops may only report the pointer over the pet.
 
