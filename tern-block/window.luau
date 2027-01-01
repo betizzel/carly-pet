@@ -40,10 +40,10 @@ local function tailState(cx, pane)
     return tail.more + 1, tern.sha256(first.from .. "\0" .. first.text .. "\0" .. (answer and answer.text or ""))
 end
 
-local function transcript(cx, pane)
+local function transcript(cx, pane, target)
     local count, tail = tailState(cx, pane)
     if count == 0 then return nil end
-    local depth = 50
+    local depth = if target then math.max(1, count - target + 1) else 50
     for index in pairs(marks) do
         depth = math.max(depth, count - index + 1)
     end
@@ -126,6 +126,137 @@ local function mark(pane, chat, index, side, value)
     marks[index][side] = value
     paint(pane, chat)
 end
+
+-- Native Carly doesn't publish mouse events. Ask Tern for just the geometry of
+-- the hovered reply, never text or the whole window. Don't guess from selected
+-- words: the same answer may occur more than once.
+local bubble = ".tn-pane.carly.on .cb-list > .cb-turn > .cb-side.in > .cb-reply:hover"
+local interactive = ":is(a,button,.code,pre)"
+local geometry = bubble .. ", " .. bubble .. " " .. interactive
+local hovered = bubble .. ":not(:has(" .. interactive .. ":hover))"
+local home = tern.getenv("HOME") or ""
+local cli = "tern"
+local socket = tern.getenv("TERN_DAEMON_SOCKET")
+if mac then
+    local app = "/Applications/Tern.app/Contents/MacOS/tern"
+    cli = if tern.fs.exists(home .. app) then home .. app else app
+    socket = socket or home .. "/Library/Application Support/Tern/daemon.sock"
+else
+    local runtime = tern.getenv("XDG_RUNTIME_DIR")
+    if runtime then socket = socket or runtime .. "/tern/daemon.sock" end
+end
+
+local focusVersion = 0
+local function heartAt(cx, x, y)
+    if not inCarly(cx) or not socket or not tern.fs.exists(socket) then return end
+    local pane = cx.session:focused()
+    local start, version = tern.now(), focusVersion
+    local opts = {timeout_ms = 500, env = {TERN_PANE_SOCKET = socket, TERN_WINDOW_SOCKET = ""}}
+    tern.process.run({cli, "ctl", "dump", if x then geometry else hovered}, opts, function(result, fresh)
+        if result.status ~= 0 or tern.now() - start > 500 then return end
+        if version ~= focusVersion or fresh.session:focused() ~= pane then return end
+        local ok, dump = pcall(tern.json.decode, result.stdout)
+        if not ok or not dump.elements then return end
+        local hit = dump.elements[1]
+        if not hit or not hit.visible then return end
+        if x then
+            -- X11 reports pixels; Quartz already reports points.
+            if not mac then
+                local scale = dump.header.viewport.deviceScaleFactor
+                x, y = x / scale, y / scale
+            end
+            -- Document order: inside the bubble, outside every interactive
+            -- descendant, even if the pointer has moved off a link since.
+            for i, element in ipairs(dump.elements) do
+                local left, top, width, height = table.unpack(element.rect)
+                local inside = x >= left and x < left + width and y >= top and y < top + height
+                if inside ~= (i == 1) then return end
+            end
+        end
+        -- The matched bubble is exactly two divs below its turn.
+        local index = tonumber(hit.nth:match(">div:nth%-of%-type%((%d+)%)>div:nth%-of%-type%(%d+%)>div:nth%-of%-type%(%d+%)$"))
+        if not index then return end
+        local chat = transcript(fresh, pane, index)
+        local row = chat and chat.rows[index]
+        if not row or not row.answer or not row.answer:find("%S") then return end
+        local id = key(row, "answer")
+        local liked = marks[index] and marks[index].answer == id
+        mark(pane, chat, index, "answer", if liked then nil else id)
+    end)
+end
+
+-- A compositor can invoke this action directly on native Wayland.
+tern.command({
+    id = "heart_hovered",
+    title = "Heart the reply under the pointer",
+    available = inCarly,
+    run = function(cx) heartAt(cx) end,
+})
+
+local listener, listeningPane
+local compiling = false
+local function stopListening()
+    if listener then listener:kill() end
+    listener, listeningPane = nil, nil
+end
+
+local function listen(cx)
+    local pane = if inCarly(cx) then cx.session:focused() else nil
+    if pane == listeningPane then return end
+    stopListening()
+    if not pane or compiling then return end
+
+    local args
+    if mac then
+        -- Build once per source revision. A compiler is not a pane listener:
+        -- switching tabs should neither orphan it nor launch a second copy.
+        local source = tern.plugin.dir .. "/right-click.swift"
+        local binary = tern.plugin.data .. "/right-click-" .. tern.sha256(tern.fs.read(source))
+        if not tern.fs.exists(binary) then
+            compiling = true
+            tern.process.run({"/bin/sh", "-ec", [[
+                /usr/bin/xcode-select --print-path >/dev/null
+                tmp=$(/usr/bin/mktemp "$2.XXXXXXXX")
+                trap '/bin/rm -f "$tmp"' EXIT
+                /usr/bin/swiftc "$1" -o "$tmp"
+                /bin/mv -f "$tmp" "$2"
+            ]], "right-click", source, binary}, {timeout_ms = 60000}, function(result, fresh)
+                compiling = false
+                if result.status == 0 then listen(fresh) end
+            end)
+            return
+        end
+        args = {binary}
+    elseif tern.runtime.os == "linux" and (tern.getenv("DISPLAY") or "") ~= ""
+        and (tern.getenv("WAYLAND_DISPLAY") or "") == "" then
+        args = {"/usr/bin/python3", "-I", tern.plugin.dir .. "/right-click.py"}
+    else
+        return
+    end
+    local child
+    child = tern.process.spawn(args, {
+        stdout = function(line, fresh)
+            if child ~= listener or fresh.session:focused() ~= pane then return end
+            local x, y = line:match("^(%d+) (%d+)$")
+            if x then heartAt(fresh, tonumber(x), tonumber(y)) end
+        end,
+        exit = function()
+            if child == listener then listener, listeningPane = nil, nil end
+        end,
+    })
+    listener, listeningPane = child, pane
+end
+
+tern.on("focus", function(_, cx)
+    focusVersion += 1
+    listen(cx)
+end)
+tern.on("pane_closed", function(ev)
+    if ev.pane == listeningPane then stopListening() end
+end)
+tern.on("unload", stopListening)
+-- window_start alone doesn't run again on a plugin reload.
+tern.timer(0, listen)
 
 local function excerpt(text)
     local line = text:gsub("%s+", " ")

@@ -85,6 +85,8 @@ With Tern 1.0.8, run `tern plugin install ./tern-block` from this repository, th
 
 - Copy a screenshot or image file, click the message field and press **⌘V** on Mac or **Ctrl+Shift+V** on Linux. You can also choose **Paste image into Carly** in the command palette. Tern’s normal paste rules apply, including for text. Review the attachment, add a caption if you like, then press Enter.
 - With an empty draft, click the green phone to call and the red phone to hang up. Voice requires a local desktop Carly with microphone access. Hold Space for Tern’s normal dictation.
+- **Right-click a reply** in the focused Carly block to toggle its heart. Double-click still selects text. Links, buttons and code blocks keep their normal actions. This uses Swift (Xcode or Command Line Tools) on Mac or `python-xlib` on X11. While the block has focus, a local helper listens for mouse button presses and sends only right-click coordinates inside its Tern window to the plugin. It doesn't intercept clicks or monitor keys.
+- On native Wayland, use the picker below or bind a compositor shortcut to `TERN_PANE_SOCKET="$XDG_RUNTIME_DIR/tern/daemon.sock" tern ctl plugins run plugin.carly-block.heart_hovered` to toggle the reply under your pointer in the default Tern window.
 - Press **Control+Option+H** on Mac or **Ctrl+Alt+H** on Linux, or choose **Heart a reply** in the command palette. Pick a reply from the last 50 turns to add a heart. Pick it again to remove it. This doesn't send a message or change your draft.
 - Your assistant can also choose to heart a message during a turn, for example when you share good news. Hearts are local to the open Carly blocks in that window. They aren't saved to the transcript or restored after a plugin reload.
 
