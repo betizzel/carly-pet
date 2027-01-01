@@ -149,7 +149,7 @@ final class PetView: NSView {
         if current == .idle, case .look(let angle) = motion, let look = sheet.look(angle) {
             look.draw(in: rect)
         } else if current != .left, current != .right, let window, let screen = window.screen,
-                  window.frame.midX < screen.frame.midX, let context = NSGraphicsContext.current?.cgContext {
+                  window.frame.midX > screen.frame.midX, let context = NSGraphicsContext.current?.cgContext {
             // Stationary art faces right. Mirror only the sprite, never the heart or a travel frame.
             context.saveGState()
             context.translateBy(x: bounds.width, y: 0)

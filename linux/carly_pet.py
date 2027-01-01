@@ -2214,7 +2214,7 @@ class PetWindow(Gtk.Window):
             monitor = self.get_display().get_monitor_at_point(cx, cy)
             if monitor is not None:
                 screen = monitor.get_geometry()
-                if cx < screen.x + screen.width / 2:
+                if cx > screen.x + screen.width / 2:
                     cr.translate(self.width, 0)
                     cr.scale(-1, 1)
         dip = 0.0
